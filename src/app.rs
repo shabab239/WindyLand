@@ -65,7 +65,7 @@ const TOUR_PANELS: [(&str, &str, &str); 4] = [
     ("\u{E99A}", "AI agents", "Hermes, Claude Code, Codex: working, needs you, done."),
     ("\u{E9D9}", "System monitor", "CPU, memory and network, also on the closed notch."),
     ("\u{E90F}", "Tools", "Color picker, calculator, QR codes and converters."),
-    (glyph::PASTE, "Clipboard & Shelf", "Search, snippets, click to paste. Screenshots to the Shelf."),
+    (glyph::PASTE, "Clipboard & Shelf", "Click to paste. Shelf: drag all files out, or Share them."),
 ];
 
 /// Tour step 4: what's in Settings, at a glance.
@@ -1515,6 +1515,16 @@ impl App {
                 // The icon stays still (no size change or hop): only its colour
                 // fades from the tab's accent to white.
                 ui.icon_btn(tr, m.icon(), i as u32, 14.0, fg, None, m.title());
+                // Count badge (e.g. files on the Shelf) on the icon's corner.
+                let n = m.badge();
+                if n > 0 {
+                    let label = if n > 9 { "9+".to_string() } else { n.to_string() };
+                    let w = if n > 9 { 15.0 } else { 11.0 };
+                    let br = Rect::new(tr.r() - w + 2.0, tr.y - 1.0, w, 11.0);
+                    ui.fill_rr(br.inset(-1.0), 6.5, col::NOTCH);
+                    ui.fill_rr(br, 5.5, m.accent());
+                    ui.text(&label, br, 8.0, hex(0x000000), Weight::Bold, Align::Center);
+                }
             }
             // Settings gear, set slightly apart from the tabs.
             bar.cut_left(4.0, 0.0);
@@ -2925,6 +2935,107 @@ pub fn selftest() -> String {
             out += &snap(a, "shelf with item");
             let drag = a.modules[i].drag_out(1 << 24);
             out += &format!("{:<4} shelf drag-out provides path\n", if drag.map_or(false, |d| d.len() == 1) { "OK" } else { "FAIL" });
+        }
+        // Issue #9: many files at once. Count badge, drag all out (a real
+        // Explorer data object with every file, folders mixed), copy all,
+        // Windows Share package, and Explorer thumbnails on the tiles.
+        if let Some(i) = find(a, "Shelf") {
+            use crate::modules::shelf;
+            let field = |s: &str, k: &str| -> String { s.split_whitespace().find_map(|w| w.strip_prefix(&format!("{k}="))).unwrap_or("").to_string() };
+            a.call(i, |m, c| m.action(shelf::A_TEST_NO_OVERLAY, (0.0, 0.0), c));
+            let base = crate::store::dir().join("shelf-test");
+            let (d1, d2) = (base.join("a"), base.join("b"));
+            let _ = std::fs::create_dir_all(&d1);
+            let _ = std::fs::create_dir_all(&d2);
+            let one = d1.join("notes one.txt");
+            let two = d2.join("notes two.txt");
+            let pic = d2.join("red.bmp");
+            let _ = std::fs::write(&one, "one");
+            let _ = std::fs::write(&two, "two");
+            // 64 x 48 solid red, 24-bit BMP.
+            let (w, h) = (64u32, 48u32);
+            let mut bmp = Vec::new();
+            let size = 54 + w * h * 3;
+            bmp.extend_from_slice(b"BM");
+            bmp.extend_from_slice(&size.to_le_bytes());
+            bmp.extend_from_slice(&[0, 0, 0, 0, 54, 0, 0, 0, 40, 0, 0, 0]);
+            bmp.extend_from_slice(&w.to_le_bytes());
+            bmp.extend_from_slice(&h.to_le_bytes());
+            bmp.extend_from_slice(&[1, 0, 24, 0, 0, 0, 0, 0]);
+            bmp.extend_from_slice(&(w * h * 3).to_le_bytes());
+            bmp.extend_from_slice(&[0u8; 16]);
+            for _ in 0..w * h {
+                bmp.extend_from_slice(&[0, 0, 230]);
+            }
+            let _ = std::fs::write(&pic, &bmp);
+            let added: Vec<String> = [&one, &two, &pic].iter().map(|p| p.display().to_string().replace('/', "\\")).collect();
+            a.drop_paths(added.clone());
+            let n = a.modules[i].badge();
+            let badge = n == 4 && a.modules[i].debug_state().starts_with("items 4:");
+            let all = a.modules[i].drag_out(shelf::A_ALL).unwrap_or_default();
+            let dropped = crate::dragdrop::dropped_paths(&all);
+            let same = |x: &[String], y: &[String]| x.len() == y.len() && x.iter().all(|p| y.iter().any(|q| q.eq_ignore_ascii_case(p)));
+            let drag_all = all.len() == n && same(&all, &dropped) && added.iter().all(|p| all.contains(p));
+            a.call(i, |m, c| m.action(shelf::A_ALL, (0.0, 0.0), c));
+            a.call(i, |m, c| m.action(shelf::A_SHARE, (0.0, 0.0), c));
+            let st = a.modules[i].debug_state();
+            let copy_share = field(&st, "copied") == n.to_string() && field(&st, "shared") == n.to_string();
+            let pkg = (|| -> windows::core::Result<bool> {
+                use windows::ApplicationModel::DataTransfer::*;
+                let data = DataPackage::new()?;
+                let k = crate::share::fill(&data, &all)?;
+                let view = data.GetView()?;
+                let has = view.Contains(&StandardDataFormats::StorageItems()?)?;
+                let got = view.GetStorageItemsAsync()?.get()?.Size()? as usize;
+                Ok(k == n && has && got == n)
+            })()
+            .unwrap_or(false);
+            out += &format!(
+                "{:<4} shelf many files: badge {n}, drag all out (Explorer gets every file), copy all, share package {:?}\n",
+                if badge && drag_all && copy_share && pkg { "OK" } else { "FAIL" },
+                (badge, drag_all, dropped.len(), copy_share, pkg)
+            );
+            // Thumbnails: drawing the panel asks Explorer on a thread.
+            a.tab = i;
+            a.expanded = true;
+            a.settings_open = false;
+            let ps = added[2].clone();
+            let mut th = None;
+            for _ in 0..50 {
+                let tgt = a.target();
+                a.cur = tgt;
+                a.render(tgt, 0.0);
+                th = shelf::thumb_for(&ps);
+                if th.is_some() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            let red = th.as_ref().map_or(0, |t| t.2.chunks_exact(4).filter(|p| p[2] > 180 && p[1] < 60 && p[0] < 60).count());
+            let total = th.as_ref().map_or(1, |t| (t.0 * t.1) as usize);
+            let txt = shelf::thumb_for(&added[0]).is_none();
+            out += &format!(
+                "{:<4} shelf tiles show Explorer thumbnails for pictures, icons for the rest ({:?}, red {red}/{total})\n",
+                if red * 2 > total && txt { "OK" } else { "FAIL" },
+                th.as_ref().map(|t| (t.0, t.1))
+            );
+            out += &snap(a, "shelf with many files");
+            let foot: Vec<crate::ui::Hit> = a.hits.iter().filter(|h| h.module == i && [shelf::A_ALL, shelf::A_SHARE, shelf::A_SNIP, 1].contains(&h.id)).copied().collect();
+            let mut apart = foot.len() >= 4;
+            for (x, p) in foot.iter().enumerate() {
+                for q in &foot[x + 1..] {
+                    if p.id != q.id && p.rect.x < q.rect.r() && q.rect.x < p.rect.r() && p.rect.y < q.rect.b() && q.rect.y < p.rect.b() {
+                        apart = false;
+                    }
+                }
+            }
+            out += &format!("{:<4} shelf footer: All, Screenshot, Share and Clear fit without overlapping ({} hits)\n", if apart { "OK" } else { "FAIL" }, foot.len());
+            // Leave the Shelf as the later tests expect it (one file).
+            for _ in 0..added.len() {
+                let last = a.modules[i].badge() - 1;
+                a.call(i, |m, c| m.action((2 << 24) | last as u32, (0.0, 0.0), c));
+            }
+            let _ = std::fs::remove_dir_all(&base);
         }
         // Clipboard history: limits, de-duplication, pins that persist, clear.
         if let Some(i) = find(a, "Clipboard") {

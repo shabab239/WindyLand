@@ -1,6 +1,6 @@
 [package]
 name = "windyland"
-version = "0.1.21"
+version = "0.1.22"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/shabab239/WindyLand"
@@ -24,8 +24,10 @@ features = [
     "Foundation_Collections",
     "Foundation_Numerics",
     "Media_Control",
+    "Storage",
     "Storage_Streams",
     "ApplicationModel",
+    "ApplicationModel_DataTransfer",
     "Data_Xml_Dom",
     "UI_Notifications",
     "UI_Notifications_Management",

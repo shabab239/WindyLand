@@ -19,6 +19,7 @@ mod gfx;
 mod http;
 mod mascot;
 mod modules;
+mod share;
 mod sound;
 mod store;
 mod taskbar;

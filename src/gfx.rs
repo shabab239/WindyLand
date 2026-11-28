@@ -195,6 +195,8 @@ pub mod glyph {
     pub const CAMERA: &str = "\u{E722}";
     pub const IMAGE: &str = "\u{EB9F}";
     pub const BELL: &str = "\u{EA8F}";
+    pub const SHARE: &str = "\u{E72D}";
+    pub const SELECT_ALL: &str = "\u{E8B3}";
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]

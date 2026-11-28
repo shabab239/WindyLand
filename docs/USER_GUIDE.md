@@ -192,6 +192,9 @@ The Tools tab has four small tools; the chips at the top switch between them. Ev
 
 - **Drag files, folders or browser links onto the notch.** It opens the Shelf and shows *Release to add*.
 - **Click** an item to open it. **Drag** it out into a chat, an email or a folder.
+- **Many files at once:** drop as many as you like in one go. The Shelf tab shows how many files it holds. With two or more, drag the **All** button into any app to drop every file at once, or click it to copy them all (then paste with Ctrl+V).
+- **Share** opens the Windows Share sheet with every file on the Shelf: Nearby sharing, Mail, Phone Link and other apps.
+- Pictures, videos and PDFs show their thumbnail on the tile, as in Explorer.
 - Hover an item and click the **x** to remove it. **Clear** empties the shelf.
 - The shelf keeps links to your files, not copies.
 - **Screenshot**: the notch hides and the screen freezes; drag over the part you want (or just click for the whole screen), Esc cancels. The picture is saved as a PNG in **Pictures\Screenshots**, added to the Shelf (drag it into a chat) and copied to the clipboard.

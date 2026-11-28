@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.22
+
+- Shelf, many files at once (#9): the Shelf tab shows how many files it
+  holds; with two or more, drag the new **All** button into any app to drop
+  every file at once, or click it to copy them all. **Share** opens the
+  Windows Share sheet (Nearby sharing, Mail, Phone Link, apps) with every
+  file. Pictures, videos and PDFs show their Explorer thumbnail on the tile.
+
 ## 0.1.21
 
 - Taskbar mascot: Settings > Mascot > **Taskbar** moves the mascot into the

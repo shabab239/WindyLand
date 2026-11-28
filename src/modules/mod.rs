@@ -198,6 +198,10 @@ pub trait Module {
     fn indicator(&self) -> Vec<Color> {
         Vec::new()
     }
+    /// A count shown on this module's tab icon (0 = no badge).
+    fn badge(&self) -> usize {
+        0
+    }
     /// Called once a second, and right after background threads wake the app.
     fn tick(&mut self, ctx: &mut Ctx) {}
     /// Draw the expanded panel into `r`.

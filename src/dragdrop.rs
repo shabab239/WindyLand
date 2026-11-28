@@ -139,27 +139,53 @@ impl IDropSource_Impl for Source_Impl {
     }
 }
 
-/// Start a modal OLE drag of real files (Explorer-compatible data object).
-pub fn drag_out(paths: &[String]) {
+/// Explorer-compatible data object for real files (any folders mixed).
+pub fn data_object(paths: &[String]) -> Option<IDataObject> {
     unsafe {
         let pidls: Vec<*mut ITEMIDLIST> = paths
             .iter()
-            .map(|p| ILCreateFromPathW(&HSTRING::from(p.as_str())))
+            .map(|p| ILCreateFromPathW(&HSTRING::from(p.replace('/', "\\"))))
             .filter(|p| !p.is_null())
             .collect();
         if pidls.is_empty() {
-            return;
+            return None;
         }
         let consts: Vec<*const ITEMIDLIST> = pidls.iter().map(|p| *p as *const _).collect();
-        if let Ok(arr) = SHCreateShellItemArrayFromIDLists(&consts) {
-            if let Ok(obj) = arr.BindToHandler::<_, IDataObject>(None, &BHID_DataObject) {
-                let src: IDropSource = Source.into();
-                let mut eff = DROPEFFECT(0);
-                let _ = DoDragDrop(&obj, &src, DROPEFFECT_COPY | DROPEFFECT_LINK, &mut eff);
-            }
-        }
+        let obj = SHCreateShellItemArrayFromIDLists(&consts).ok().and_then(|arr| arr.BindToHandler::<_, IDataObject>(None, &BHID_DataObject).ok());
         for p in pidls {
             ILFree(Some(p as *const _));
         }
+        obj
     }
+}
+
+/// Start a modal OLE drag of real files (one or many at once).
+pub fn drag_out(paths: &[String]) {
+    if let Some(obj) = data_object(paths) {
+        unsafe {
+            let src: IDropSource = Source.into();
+            let mut eff = DROPEFFECT(0);
+            let _ = DoDragDrop(&obj, &src, DROPEFFECT_COPY | DROPEFFECT_LINK, &mut eff);
+        }
+    }
+}
+
+/// Self-test: the file paths a drop target would get from `data_object`.
+pub fn dropped_paths(paths: &[String]) -> Vec<String> {
+    let Some(obj) = data_object(paths) else { return Vec::new() };
+    let mut out = Vec::new();
+    unsafe {
+        let fmt = FORMATETC { cfFormat: 15 /* CF_HDROP */, ptd: std::ptr::null_mut(), dwAspect: DVASPECT_CONTENT.0, lindex: -1, tymed: TYMED_HGLOBAL.0 as u32 };
+        if let Ok(mut med) = obj.GetData(&fmt) {
+            let drop = HDROP(med.u.hGlobal.0);
+            let n = DragQueryFileW(drop, u32::MAX, None);
+            for i in 0..n {
+                let mut buf = [0u16; 1024];
+                let len = DragQueryFileW(drop, i, Some(&mut buf));
+                out.push(String::from_utf16_lossy(&buf[..len as usize]));
+            }
+            ReleaseStgMedium(&mut med);
+        }
+    }
+    out
 }
