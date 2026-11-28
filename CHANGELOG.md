@@ -11,6 +11,13 @@
   dragging the notch, brings the notch back.
 - README and website: one picture with every panel, and a What's new box on
   the website. The demo video is no longer shown.
+- Fix: key presses no longer lag while WindyLand runs on a busy PC. The
+  keyboard hook (instant Caps Lock and language toasts) now has its own
+  thread, so Windows never waits on the notch to draw a frame before
+  passing a key on. Fixes #7 (thanks @faruk76150 for the measurements).
+- Fix: the notch no longer opens and closes over and over while the mouse
+  rests on it (most often over a maximized window). A stray mouse-leave
+  from Windows is now checked against where the cursor really is. Fixes #10.
 
 ## 0.1.20
 

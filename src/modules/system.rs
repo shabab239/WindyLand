@@ -2,7 +2,7 @@
 //! Caps Lock, keyboard-language switches, volume and Bluetooth devices.
 
 use std::collections::BTreeSet;
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use windows::core::*;
@@ -43,6 +43,38 @@ unsafe extern "system" fn kb_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT 
         }
     }
     CallNextHookEx(None, code, wp, lp)
+}
+
+/// Runs the keyboard hook on its own thread that does nothing but pump
+/// messages. Windows calls a low-level hook on the thread that installed it,
+/// and every key press in the system waits for the answer, so it must never
+/// sit on the busy UI thread (that delayed keys by up to 300 ms under load,
+/// issue #7). Returns the thread id once the hook is in (0 = no hook).
+/// Thread id of the newest keyboard hook thread (self-test aid; 0 = none).
+pub static LAST_HOOK_TID: AtomicU32 = AtomicU32::new(0);
+
+fn spawn_hook_thread() -> Arc<AtomicU32> {
+    let tid = Arc::new(AtomicU32::new(0));
+    let shared = tid.clone();
+    let _ = std::thread::Builder::new().name("kb-hook".into()).spawn(move || unsafe {
+        let _ = windows::Win32::System::Threading::SetThreadPriority(
+            windows::Win32::System::Threading::GetCurrentThread(),
+            windows::Win32::System::Threading::THREAD_PRIORITY_TIME_CRITICAL,
+        );
+        let Ok(hook) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_hook), None, 0) else {
+            return;
+        };
+        let mut msg = MSG::default();
+        // Create this thread's message queue before publishing the id, or an
+        // early WM_QUIT from Drop would be lost.
+        let _ = PeekMessageW(&mut msg, None, WM_USER, WM_USER, PM_NOREMOVE);
+        shared.store(windows::Win32::System::Threading::GetCurrentThreadId(), Ordering::Release);
+        LAST_HOOK_TID.store(windows::Win32::System::Threading::GetCurrentThreadId(), Ordering::Release);
+        while GetMessageW(&mut msg, None, 0, 0).0 > 0 {}
+        let _ = UnhookWindowsHookEx(hook);
+        shared.store(0, Ordering::Release);
+    });
+    tid
 }
 
 #[implement(IAudioEndpointVolumeCallback)]
@@ -99,15 +131,31 @@ pub struct System {
     vol_shared: Arc<Mutex<Option<(f32, bool)>>>,
     // bluetooth
     bt: Arc<Mutex<BtShared>>,
+    // keyboard hook thread id (0 = hook not installed)
+    hook_tid: Arc<AtomicU32>,
+}
+
+impl Drop for System {
+    fn drop(&mut self) {
+        let tid = self.hook_tid.load(Ordering::Acquire);
+        if tid != 0 {
+            unsafe {
+                let _ = PostThreadMessageW(tid, WM_QUIT, WPARAM(0), LPARAM(0));
+            }
+        }
+    }
 }
 
 impl System {
+    /// Thread id that runs the keyboard hook (0 = not installed yet).
+    pub fn hook_thread(&self) -> u32 {
+        self.hook_tid.load(Ordering::Acquire)
+    }
+
     pub fn new(hwnd: HWND) -> System {
         let h = hwnd.0 as isize;
         HOOK_HWND.store(h, Ordering::Relaxed);
-        unsafe {
-            let _ = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_hook), None, 0);
-        }
+        let hook_tid = spawn_hook_thread();
         let nlm: Option<INetworkListManager> = unsafe { CoCreateInstance(&NetworkListManager, None, CLSCTX_ALL).ok() };
         let vol_shared = Arc::new(Mutex::new(None));
         let volume = Self::watch_volume(vol_shared.clone(), h);
@@ -128,6 +176,7 @@ impl System {
             _volume: volume,
             vol_shared,
             bt,
+            hook_tid,
         }
     }
 

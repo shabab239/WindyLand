@@ -265,6 +265,9 @@ pub struct App {
     passthrough: bool,
     /// While click-through: when the cursor reached the hover zone.
     poll_since: Option<f64>,
+    /// Self-test stand-in for the real cursor (canvas DIPs), see
+    /// `cursor_on_notch`.
+    fake_cursor: Option<(f32, f32)>,
     /// Self-test: space left at the bottom of each Settings page.
     settings_room: [f32; 3],
     /// Hit under the mouse with a tooltip: (module, id, since, suppressed by a click).
@@ -417,6 +420,7 @@ impl App {
                 max_under: false,
                 passthrough: false,
                 poll_since: None,
+                fake_cursor: None,
                 settings_room: [0.0; 3],
                 tip: None,
                 deferred: Vec::new(),
@@ -867,6 +871,29 @@ impl App {
         }
     }
 
+    /// Is the real cursor on the drawn notch right now? Used to ignore a
+    /// mouse-leave that Windows sends while the cursor rests on it.
+    fn cursor_on_notch(&self) -> bool {
+        let (x, y) = match self.fake_cursor {
+            Some(p) => p,
+            None => {
+                // Test and docs windows never look at his real cursor.
+                if crate::modules::agents::ISOLATED.load(std::sync::atomic::Ordering::Relaxed) || self.hidden || self.passthrough {
+                    return false;
+                }
+                let mut p = POINT::default();
+                unsafe {
+                    if !IsWindowVisible(self.hwnd).as_bool() || GetCursorPos(&mut p).is_err() {
+                        return false;
+                    }
+                }
+                ((p.x - self.origin.0) as f32 / self.scale, (p.y - self.origin.1) as f32 / self.scale)
+            }
+        };
+        // The silhouette and the hover strip (the opaque parts that take the mouse).
+        self.hits.iter().any(|h| h.module == APP_HIT && h.id == u32::MAX && h.rect.contains(x, y))
+    }
+
     fn poll_cursor(&mut self) {
         if !self.passthrough {
             return;
@@ -1181,7 +1208,14 @@ impl App {
         }
         // Collapse after the mouse has left for a moment.
         if let Some(at) = self.leave_at {
-            if t >= at && !self.hover && self.keyboard.is_none() && !self.drag_files && self.onboarding.is_none() {
+            if t >= at && !self.hover && self.keyboard.is_none() && !self.drag_files && self.onboarding.is_none() && self.cursor_on_notch() {
+                // A stale WM_MOUSELEAVE (the window just stopped being
+                // click-through, or Windows hasn't re-hit-tested a resting
+                // cursor): stay open while the cursor really is on it and
+                // look again shortly. Closing here made it open and close in
+                // a loop under a resting cursor (issue #10).
+                self.leave_at = Some(t + 0.15);
+            } else if t >= at && !self.hover && self.keyboard.is_none() && !self.drag_files && self.onboarding.is_none() {
                 self.expanded = false;
                 self.settings_open = false;
                 self.leave_at = None;
@@ -2733,6 +2767,37 @@ pub fn selftest() -> String {
         out += &format!("{:<4} first run opens the welcome tour\n", if fresh_tour { "OK" } else { "FAIL" });
         a.onboarding = None;
         a.tick();
+        // Issue #7: the low-level keyboard hook must live on its own thread,
+        // never on this (busy) UI thread, or every key press in the system
+        // waits for a frame or tick to finish.
+        let hook = crate::modules::system::LAST_HOOK_TID.load(std::sync::atomic::Ordering::Acquire);
+        let ui = unsafe { windows::Win32::System::Threading::GetCurrentThreadId() };
+        out += &format!("{:<4} keyboard hook runs off the UI thread (hook {hook}, ui {ui})\n", if hook != 0 && hook != ui { "OK" } else { "FAIL" });
+        // Opt-in (it injects key-ups of an unassigned key into the system):
+        // time SendInput while this UI thread is busy and not pumping.
+        if std::env::var("WINDYLAND_TEST_KEYHOOK").is_ok() {
+            let worst = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+            let w2 = worst.clone();
+            let th = std::thread::spawn(move || {
+                for _ in 0..40 {
+                    let inp = INPUT {
+                        r#type: INPUT_KEYBOARD,
+                        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0x88), wScan: 0, dwFlags: KEYEVENTF_KEYUP, time: 0, dwExtraInfo: 0 } },
+                    };
+                    let t0 = std::time::Instant::now();
+                    unsafe {
+                        SendInput(&[inp], std::mem::size_of::<INPUT>() as i32);
+                    }
+                    let ms = t0.elapsed().as_millis() as u32;
+                    w2.fetch_max(ms, std::sync::atomic::Ordering::Relaxed);
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+            });
+            // Busy UI thread: no message pumping for the whole run.
+            let _ = th.join();
+            let w = worst.load(std::sync::atomic::Ordering::Relaxed);
+            out += &format!("{:<4} key input not held by a busy UI thread (worst {w} ms)\n", if w < 50 { "OK" } else { "FAIL" });
+        }
         a.settings.personality = true;
         a.settings.style = NotchStyle::Full;
         a.queue.clear();
@@ -4152,6 +4217,38 @@ pub fn selftest() -> String {
                 !fg.0.is_null() && IsZoomed(fg).as_bool()
             };
             out += &format!("INFO foreground window maximized right now: {real}\n");
+        }
+        // Issue #10: a mouse-leave while the cursor still rests on the open
+        // notch must not close it (that looped open/close); a real leave does.
+        {
+            let saved = (a.settings.style, a.expanded, a.hover, a.leave_at, a.hover_block);
+            a.queue.clear();
+            a.toast = None;
+            a.settings_open = false;
+            a.settings.style = NotchStyle::Full;
+            a.expanded = true;
+            let tgt = a.target();
+            a.cur = tgt;
+            a.render(tgt, 0.0);
+            let on = a.edge_rect(tgt.0, tgt.1);
+            a.fake_cursor = Some((on.cx(), on.cy()));
+            a.on_mouse_move(on.cx(), on.cy());
+            a.on_mouse_leave();
+            a.leave_at = Some(a.t() - 0.01);
+            a.frame();
+            a.frame();
+            let stays = a.expanded;
+            a.fake_cursor = Some((on.cx(), on.b() + 150.0));
+            a.leave_at = Some(a.t() - 0.01);
+            a.frame();
+            let closes = !a.expanded;
+            a.fake_cursor = None;
+            (a.settings.style, a.expanded, a.hover, a.leave_at, a.hover_block) = saved;
+            out += &format!(
+                "{:<4} resting cursor: a stale mouse-leave keeps the notch open, a real leave closes it {:?}\n",
+                if stays && closes { "OK" } else { "FAIL" },
+                (stays, closes)
+            );
         }
         // Taskbar mascot placement (pure layout; the window itself needs his taskbar).
         out += &format!("{:<4} taskbar mascot: left corner, right of the weather, beside the tray, hidden when it can't fit\n", if crate::taskbar::self_check() { "OK" } else { "FAIL" });
