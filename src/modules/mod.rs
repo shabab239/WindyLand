@@ -26,6 +26,7 @@ pub mod privacy;
 pub mod shelf;
 pub mod snip;
 pub mod system;
+pub mod viz;
 pub mod timer;
 pub mod tools;
 pub mod todo;

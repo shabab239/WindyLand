@@ -16,7 +16,7 @@ open, move away to close. Free and open source.
 | | |
 |---|---|
 | <img src="docs/images/lyrics.png" alt="Synced lyrics"> | <img src="docs/images/notifications.png" alt="Windows notifications"> |
-| **Now playing + synced lyrics** from any media app | **Windows notifications** in the notch, with the app's icon |
+| **Now playing + synced lyrics** from any media app, with a visualizer in the cover's colours | **Windows notifications** in the notch, with the app's icon |
 | <img src="docs/images/timer.png" alt="Timer"> | <img src="docs/images/pomodoro.png" alt="Pomodoro"> |
 | **Timer and stopwatch** with presets, alerts and laps | **Pomodoro** focus sessions |
 | <img src="docs/images/todo.png" alt="To-do"> | <img src="docs/images/water.png" alt="Water reminder"> |

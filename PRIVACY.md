@@ -1,6 +1,6 @@
 # Privacy policy
 
-_Last updated: 9 November 2026. Applies to WindyLand 0.1.21 and later._
+_Last updated: 28 November 2026. Applies to WindyLand 0.1.23 and later._
 
 WindyLand is a free, open-source app that runs on your PC. It has no
 accounts, no ads, no analytics and no telemetry. The developer receives no
@@ -29,6 +29,10 @@ to delete this folder too.
 
 - **Now playing:** the title, artist, album art and playback position that
   Windows shares from media apps (Spotify, browsers and others).
+- **Music visualizer** (on while music plays; click it in the Music panel
+  to turn it off): the sound going to your speakers, read in loopback
+  while music plays. It is turned into a few loudness levels in memory at
+  once and never recorded, saved or sent. Your microphone is not used.
 - **Clipboard history** (off until you turn it on): what you copy. Unpinned
   entries and all pictures live only in memory and are gone when WindyLand
   exits. Copies that password managers mark as private are never recorded.

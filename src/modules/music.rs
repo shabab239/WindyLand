@@ -20,6 +20,7 @@ use crate::http;
 use crate::modules::{Ctx, Module, Rel};
 use crate::time::{filetime_to_unix, fmt_dur, unix_now};
 use crate::ui::Ui;
+use crate::modules::viz::{self, Style};
 
 // ------------------------------------------------------------ shared state
 
@@ -449,9 +450,16 @@ const A_PREV: u32 = 2;
 const A_NEXT: u32 = 3;
 const A_SEEK: u32 = 4;
 const A_LYRICS: u32 = 5;
+/// The visualizer row: click to change its style.
+pub const A_VIZ: u32 = 6;
 const A_LINE: u32 = 1000; // + line index
 /// `--render-docs` hook: load the demo lyrics and open the lyrics view.
 pub const A_DEMO_LYRICS: u32 = 990;
+/// Self-test: show the made-up track (with a two-colour cover).
+pub const A_TEST_MEDIA: u32 = 991;
+
+const VIZ_H: f32 = 22.0;
+const VIZ_GAP: f32 = 8.0;
 
 pub struct Music {
     shared: Arc<Mutex<MediaInfo>>,
@@ -463,6 +471,10 @@ pub struct Music {
     lyric_scroll: f32,
     manual_scroll: Option<(f32, f64)>,
     hwnd: isize,
+    /// Visualizer style (Settings extra `viz`).
+    pub viz: Style,
+    /// Cover colours for the visualizer: (art version, main, second).
+    pal: Option<(u64, Color, Color)>,
 }
 
 impl Music {
@@ -475,7 +487,9 @@ impl Music {
         } else {
             spawn_media(shared.clone(), rx, h);
         }
-        let show_lyrics = crate::store::Settings::load().extra.get("lyrics").map_or(false, |v| v == "1");
+        let st = crate::store::Settings::load();
+        let show_lyrics = st.extra.get("lyrics").map_or(false, |v| v == "1");
+        let viz = Style::from_key(st.extra.get("viz").map_or("bars", |v| v.as_str()));
         Music {
             shared,
             tx,
@@ -486,7 +500,37 @@ impl Music {
             lyric_scroll: 0.0,
             manual_scroll: None,
             hwnd: h,
+            viz,
+            pal: None,
         }
+    }
+
+    /// Main and second colour of the current cover (the accent without one).
+    pub fn colours(&mut self) -> (Color, Color) {
+        let Some(art) = self.info.art.clone() else { return (col::ACCENT, col::RED) };
+        if !matches!(self.pal, Some((v, _, _)) if v == self.info.art_ver) {
+            let (a, b) = viz::palette(&art).unwrap_or((col::ACCENT, col::RED));
+            self.pal = Some((self.info.art_ver, a, b));
+        }
+        self.pal.map(|(_, a, b)| (a, b)).unwrap()
+    }
+
+    /// Band levels to draw right now (made-up ones in docs renders).
+    fn bands_now(&self, t: f64) -> Option<[f32; viz::BANDS]> {
+        if crate::time::demo() && viz::TEST_BANDS.lock().unwrap().is_none() {
+            return Some(viz::demo_bands(t));
+        }
+        if !self.info.playing {
+            return Some([0.0; viz::BANDS]);
+        }
+        viz::bands()
+    }
+
+    fn draw_viz(&mut self, ui: &mut Ui, r: Rect) {
+        let (c1, c2) = self.colours();
+        let bands = self.bands_now(ui.t).unwrap_or([0.0; viz::BANDS]);
+        viz::draw(ui, r, &bands, self.viz, c1, c2);
+        ui.hit(r, A_VIZ);
     }
 
     /// Fetch lyrics for the current track if the lyrics view is on.
@@ -670,6 +714,7 @@ impl Module for Music {
             A_NEXT => "Next track",
             A_SEEK => "Click to jump to this point in the song",
             A_LYRICS => "Show or hide synced lyrics",
+            A_VIZ => "Visualizer in the cover's colours: click for bars, wave, pulse or off",
             i if i >= A_LINE && i < A_LINE + 10_000 => "Jump to this line",
             _ => "",
         }
@@ -686,18 +731,25 @@ impl Module for Music {
     fn size(&self) -> (f32, f32) {
         if self.show_lyrics && self.info.has {
             (720.0, crate::modules::PANEL.1)
+        } else if self.info.has {
+            // Player plus the visualizer row under it.
+            (440.0, 112.0 + VIZ_H + VIZ_GAP)
         } else {
             (440.0, 112.0)
         }
     }
 
-    fn tick(&mut self, _ctx: &mut Ctx) {
+    fn tick(&mut self, ctx: &mut Ctx) {
         let fresh = self.shared.lock().unwrap().clone();
         if fresh.key() != self.info.key() {
             self.manual_scroll = None;
         }
         self.info = fresh;
         self.ensure_lyrics();
+        // Capture only while something plays, the visualizer is on, the
+        // notch can be seen and the Music panel isn't turned off.
+        let want = self.viz != Style::Off && self.info.has && self.info.playing && !ctx.hidden && !crate::time::demo() && !ctx.settings.panel_hidden(self.title());
+        viz::set_wanted(want);
     }
 
     fn draw(&mut self, ui: &mut Ui, r: Rect) {
@@ -712,7 +764,15 @@ impl Module for Music {
             let div = r.cut_left(1.0, 20.0);
             ui.fill_rect(Rect::new(div.x, div.y + 6.0, 1.0, div.h - 12.0), col::TEXT.with_a(0.1));
             self.draw_player(ui, Rect::new(left.x, left.y, left.w, 112.0));
+            if left.h >= 112.0 + VIZ_GAP + VIZ_H {
+                self.draw_viz(ui, Rect::new(left.x, left.y + 112.0 + VIZ_GAP, left.w, VIZ_H));
+            }
             self.draw_lyrics(ui, r);
+        } else if self.info.has {
+            let mut r = r;
+            let v = r.cut_bottom(VIZ_H, VIZ_GAP);
+            self.draw_player(ui, r);
+            self.draw_viz(ui, v);
         } else {
             self.draw_player(ui, r);
         }
@@ -747,10 +807,26 @@ impl Module for Music {
                 self.info = self.shared.lock().unwrap().clone();
                 self.demo_lyrics();
             }
+            A_TEST_MEDIA => {
+                let mut m = demo_media();
+                if m.art.is_none() {
+                    // Mostly teal with an orange corner.
+                    let px: Vec<u8> = (0..160u32 * 160).flat_map(|i| if i % 160 < 110 { [170, 150, 20, 255] } else { [30, 140, 240, 255] }).collect();
+                    m.art = Some(Arc::new((160, 160, px)));
+                    m.art_ver = 77;
+                }
+                self.info = m;
+                self.show_lyrics = false;
+            }
             A_LYRICS => {
                 self.show_lyrics = !self.show_lyrics;
                 self.save_pref(ctx);
                 self.ensure_lyrics();
+            }
+            A_VIZ => {
+                self.viz = self.viz.next();
+                ctx.settings.extra.insert("viz".into(), self.viz.key().into());
+                ctx.settings.save();
             }
             i if i >= A_LINE => {
                 let idx = (i - A_LINE) as usize;
@@ -799,7 +875,16 @@ impl Module for Music {
                 ui.icon(glyph::MUSIC, a, 11.0, col::DIM);
             }
         }
-        // Little equaliser.
+        // The visualizer's bars in the cover's main colour.
+        let (c1, _) = self.colours();
+        if self.viz != Style::Off {
+            if let Some(b) = self.bands_now(ui.t) {
+                viz::draw_mini(ui, right, &b, c1);
+                return;
+            }
+        }
+        // No audio data (visualizer off, or capture unavailable): a little
+        // animated equaliser.
         let n = 4;
         let bw = 3.0;
         let gap = 3.0;
@@ -809,7 +894,7 @@ impl Module for Music {
             let ph = ui.t * (5.0 + i as f64 * 1.7) + i as f64 * 1.3;
             let h = 3.0 + (ph.sin() * 0.5 + 0.5) as f32 * (right.h * 0.6).min(12.0);
             let x = x0 + i as f32 * (bw + gap);
-            ui.fill_rr(Rect::new(x, right.cy() - h / 2.0, bw, h), 1.5, col::ACCENT);
+            ui.fill_rr(Rect::new(x, right.cy() - h / 2.0, bw, h), 1.5, c1);
         }
     }
 

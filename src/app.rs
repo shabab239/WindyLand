@@ -55,10 +55,11 @@ const O_STYLE: u32 = 10; // + index into NotchStyle::ALL
 const O_EDGE: u32 = 20; // + index into Edge::ALL
 const ONBOARD_STEPS: u8 = 5;
 /// Tour step 3: how to use it.
-const TOUR_TIPS: [(&str, &str, &str); 3] = [
+const TOUR_TIPS: [(&str, &str, &str); 4] = [
     (glyph::PLAY, "Hover to open", "Click works too. Move the mouse away and it closes."),
     ("\u{E962}", "Scroll to switch", "Roll the mouse wheel on the open notch to change panels."),
     (glyph::BACK, "Right-drag: move it", "Drop it on any edge of any screen."),
+    (glyph::MUSIC, "Music visualizer", "Bars in the cover's colours. Click them for a new style."),
 ];
 /// Tour step 4: panels worth knowing about.
 const TOUR_PANELS: [(&str, &str, &str); 4] = [
@@ -4360,6 +4361,84 @@ pub fn selftest() -> String {
                 if stays && closes { "OK" } else { "FAIL" },
                 (stays, closes)
             );
+        }
+        // Issue #8: music visualizer. Band analysis and cover colours with
+        // known answers, every style drawn, the style click saved, and the
+        // closed-notch bars.
+        for (label, ok) in crate::modules::viz::self_check() {
+            out += &format!("{:<4} visualizer: {label}\n", if ok { "OK" } else { "FAIL" });
+        }
+        if let Some(mi) = find(a, "Now Playing") {
+            use crate::modules::{music, viz};
+            let saved = (a.tab, a.expanded, a.settings_open, a.settings.style);
+            *viz::TEST_BANDS.lock().unwrap() = Some(viz::demo_bands(1.3));
+            a.call(mi, |m, c| m.action(music::A_TEST_MEDIA, (0.0, 0.0), c));
+            a.queue.clear();
+            a.toast = None;
+            a.tab = mi;
+            a.expanded = true;
+            a.settings_open = false;
+            let mut seen = Vec::new();
+            let mut row = None;
+            for k in 0..4 {
+                let tgt = a.target();
+                a.cur = tgt;
+                a.render(tgt, 0.0);
+                row = a.hits.iter().find(|h| h.module == mi && h.id == music::A_VIZ).copied();
+                seen.push((a.gfx.bright(), a.gfx.last_err.is_none()));
+                if k < 3 {
+                    a.call(mi, |m, c| m.action(music::A_VIZ, (0.0, 0.0), c));
+                }
+                if k == 0 {
+                    let saved_wave = crate::store::read("settings.txt").contains("viz=wave");
+                    out += &format!("{:<4} visualizer: a click switches bars to wave and is remembered\n", if saved_wave { "OK" } else { "FAIL" });
+                }
+            }
+            // Back to bars (the default).
+            a.call(mi, |m, c| m.action(music::A_VIZ, (0.0, 0.0), c));
+            let back = crate::store::read("settings.txt").contains("viz=bars");
+            let drawn = seen.iter().all(|s| s.1);
+            let differ = seen[0].0 != seen[1].0 && seen[1].0 != seen[2].0 && seen[0].0 != seen[2].0;
+            let off_least = seen[3].0 < seen[0].0 && seen[3].0 < seen[1].0 && seen[3].0 < seen[2].0;
+            out += &format!(
+                "{:<4} visualizer: bars, wave, pulse and off all draw and look different, under the player (bright px {:?}, row {:?})\n",
+                if drawn && differ && off_least && back && row.is_some() { "OK" } else { "FAIL" },
+                seen.iter().map(|s| s.0).collect::<Vec<_>>(),
+                row.map(|h| (h.rect.w, h.rect.h))
+            );
+            // Closed notch: the bars beside the cover, louder = more pixels.
+            a.expanded = false;
+            a.settings.style = NotchStyle::Full;
+            let mut lit = Vec::new();
+            for v in [0.0f32, 1.0] {
+                *viz::TEST_BANDS.lock().unwrap() = Some([v; viz::BANDS]);
+                let tgt = a.target();
+                a.cur = tgt;
+                a.render(tgt, 0.0);
+                lit.push(a.gfx.bright());
+            }
+            let live = a.live_module() == Some(mi);
+            out += &format!("{:<4} visualizer: closed notch bars follow the music {:?}\n", if live && lit[1] > lit[0] { "OK" } else { "FAIL" }, (live, &lit));
+            *viz::TEST_BANDS.lock().unwrap() = None;
+            (a.tab, a.expanded, a.settings_open, a.settings.style) = saved;
+            // The real capture (loopback of the speakers, in memory only).
+            let cpu = || unsafe {
+                use windows::Win32::System::Threading::*;
+                let (mut c, mut e, mut k, mut u) = Default::default();
+                let _ = GetProcessTimes(GetCurrentProcess(), &mut c, &mut e, &mut k, &mut u);
+                let f = |t: windows::Win32::Foundation::FILETIME| ((t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64) as f64 / 1e7;
+                f(k) + f(u)
+            };
+            let c0 = cpu();
+            std::thread::sleep(std::time::Duration::from_millis(2000));
+            let base = (cpu() - c0) / 2.0 * 100.0;
+            viz::set_wanted(true);
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            let c0 = cpu();
+            std::thread::sleep(std::time::Duration::from_millis(2000));
+            let used = (cpu() - c0) / 2.0 * 100.0 - base;
+            out += &format!("INFO visualizer capture: {} (fresh data: {}, capture costs ~{used:.2}% of one core)\n", viz::status(), viz::bands().is_some());
+            viz::set_wanted(false);
         }
         // Taskbar mascot placement (pure layout; the window itself needs his taskbar).
         out += &format!("{:<4} taskbar mascot: left corner, right of the weather, beside the tray, hidden when it can't fit\n", if crate::taskbar::self_check() { "OK" } else { "FAIL" });

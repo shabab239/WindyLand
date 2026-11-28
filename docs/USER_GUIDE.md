@@ -77,7 +77,8 @@ Open **Settings** and pick one under **Notch style**:
 - **Click the progress bar** to seek. Use the previous, play/pause and next buttons.
 - If a player turns down a skip (some web players), WindyLand presses the media key for you instead. The previous and next buttons look dimmed when the player says it can't skip right now (a single video, the first track). Most players restart the song when you press previous a few seconds in; press it twice to go back a track.
 - **Lyrics**: click the lines button on the right. The panel splits and the current line lights up. Click a line to jump to it, or scroll to look ahead.
-- When music plays, the closed notch shows the album art and a small equaliser.
+- **Visualizer**: under the player, bars move with the music in the colours of the album cover. Click them to switch between **bars**, **wave**, **pulse** and **off** (it remembers your pick). When music plays, the closed notch shows the album art with small bars in the cover's colour.
+- The visualizer listens to what your speakers play (not the microphone), only while music plays, and keeps nothing: see [PRIVACY.md](../PRIVACY.md).
 - Some songs have no lyrics on LRCLIB yet; the panel then says *Lyrics not available*.
 
 ## Timer and stopwatch

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.23
+
+- Music visualizer (#8): under the player, bars move with the music in the
+  colours of the album cover. Click them for bars, wave, pulse or off. The
+  closed notch shows small bars in the cover's colour beside the art. It
+  listens to what your speakers play (loopback, not the microphone), only
+  while music plays and the notch is visible, and keeps nothing. Costs a
+  little CPU while music plays.
+
 ## 0.1.22
 
 - Shelf, many files at once (#9): the Shelf tab shows how many files it
