@@ -294,7 +294,8 @@ impl Module for Updater {
     }
 
     fn tick(&mut self, ctx: &mut Ctx) {
-        if crate::time::demo() {
+        // The Store copy is updated by the Store.
+        if crate::time::demo() || crate::msstore::packaged() {
             return;
         }
         // Automatic checks only when allowed (Settings > General, or the

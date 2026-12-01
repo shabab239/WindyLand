@@ -188,7 +188,11 @@ fn home() -> PathBuf {
 
 /// The command the hooks run (forward slashes work in bash and cmd alike).
 pub fn hook_command(agent: &str) -> String {
-    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "windyland.exe".into());
+    let exe = if crate::msstore::packaged() {
+        crate::msstore::alias_exe()
+    } else {
+        std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "windyland.exe".into())
+    };
     format!("\"{}\" --agent-event {agent}", exe.replace('\\', "/"))
 }
 
@@ -753,6 +757,7 @@ impl Agents {
 impl Module for Agents {
     fn tip(&self, id: u32) -> &'static str {
         match id {
+            A_HERMES if crate::msstore::packaged() => "The Store version can't change Hermes' settings: click to get the GitHub version",
             A_HERMES => "Show Hermes' status in the notch (adds a hook to Hermes)",
             A_CLAUDE => "Show Claude Code's status in the notch (adds a hook)",
             A_CODEX => "Show when Codex finishes (adds a notify line)",
@@ -816,7 +821,15 @@ impl Module for Agents {
             ui.fill_rr(hermes, 13.0, col::BTN);
             ui.text("Hermes...", hermes.inset_xy(10.0, 0.0), 11.0, col::DIM, Weight::Regular, Align::Center);
         } else {
-            self.draw_link(ui, hermes, "Hermes", self.hermes, A_HERMES);
+            if crate::msstore::packaged() {
+                // Hermes keeps its settings in AppData, which the Store copy
+                // can only see a private copy of.
+                ui.fill_rr(hermes, 13.0, col::BTN);
+                ui.text("Hermes: GitHub version only", hermes.inset_xy(10.0, 0.0), 11.0, col::FAINT, Weight::Regular, Align::Center);
+                ui.hit(hermes, A_HERMES);
+            } else {
+                self.draw_link(ui, hermes, "Hermes", self.hermes, A_HERMES);
+            }
         }
         self.draw_link(ui, claude, "Claude Code", self.claude, A_CLAUDE);
         self.draw_link(ui, codex, "Codex", self.codex, A_CODEX);
@@ -902,6 +915,12 @@ impl Module for Agents {
                     Ok(()) if on => self.set_status(format!("{name} connected. New sessions report here")),
                     Ok(()) => self.set_status(format!("{name} disconnected")),
                     Err(e) => self.set_status(e),
+                }
+            }
+            A_HERMES if crate::msstore::packaged() => {
+                self.set_status("Hermes needs the GitHub version of WindyLand (opened in your browser)");
+                unsafe {
+                    windows::Win32::UI::Shell::ShellExecuteW(None, windows::core::w!("open"), windows::core::w!("https://shabab239.github.io/WindyLand/"), None, None, windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL);
                 }
             }
             A_HERMES => {

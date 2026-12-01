@@ -151,6 +151,8 @@ The gear button opens settings: bottle size, daily goal, sip size, active hours 
 
 If you use **Hermes**, **Claude Code** or **Codex CLI**, the notch shows what they're doing while you're in another window.
 
+> **Microsoft Store version:** Claude Code and Codex work as below. Hermes shows *GitHub version only*: Windows keeps Store apps out of Hermes' settings folder in AppData. Install WindyLand from [GitHub](https://shabab239.github.io/WindyLand/) if you want Hermes.
+
 - Open the **AI agents** tab and switch on **Hermes**, **Claude Code** and/or **Codex**. WindyLand adds a hook to the agent's own settings: Hermes shell hooks through `hermes config set` (and Hermes' hook allowlist, so it doesn't ask again), `~/.claude/settings.json`, `~/.codex/config.toml`. Hermes picks it up within a minute; Claude Code and Codex from their next session. Switching it off removes exactly what was added, and so does uninstalling WindyLand.
 - **Working**: the closed notch shows the agent icon and how long it has been at it, with the project folder on the other side.
 - **Needs you**: when Hermes wants your OK for a command, asks a question or needs a password, or Claude Code asks for permission, the notch pops up (with your chime) and turns orange until you answer.
@@ -296,7 +298,11 @@ Right-clicking the tray icon shows a short menu: Settings, Welcome tour, Check f
 
 Everything is stored as plain text in `%APPDATA%\WindyLand` (`settings.txt`, `todo.txt`, `water.txt`, `prayer.txt`, `tools.txt`, `shelf.txt`, `clipboard.txt`). Uninstalling from **Settings > Apps** asks whether to delete it too.
 
+The Microsoft Store version keeps its own copy of this folder inside its package (it starts from your GitHub version's settings if you had them); **Open data folder** in Settings opens it, and uninstalling the Store app removes it.
+
 ## Uninstalling
+
+The Microsoft Store version: **Settings > Apps > WindyLand > Uninstall** (it has no tray uninstall item). For the GitHub version:
 
 - **Settings > Apps > WindyLand > Uninstall**, as usual, or **Uninstall WindyLand...** in the tray icon's menu.
 - The tray item works even where Windows blocks the unsigned uninstaller (Smart App Control). It asks whether to keep your data, closes WindyLand, takes it out of startup, disconnects Claude Code and Codex, then removes the app. From a command line: `windyland.exe --uninstall` (`--keep-data`, `--quiet`).
@@ -304,7 +310,7 @@ Everything is stored as plain text in `%APPDATA%\WindyLand` (`settings.txt`, `to
 
 ## Updates
 
-WindyLand checks GitHub for a new version shortly after it starts and then twice a day. When there is one, the notch shows **Update available**:
+The Microsoft Store version is updated by the Store; **Check for updates** opens the Store's Downloads page. The GitHub version checks GitHub for a new version shortly after it starts and then twice a day. When there is one, the notch shows **Update available**:
 
 - **Update** downloads the installer, upgrades in place and starts the new version. Your data and settings stay.
 - **Later** asks again at the next check.

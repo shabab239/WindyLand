@@ -67,6 +67,9 @@
         font-weight: 700; font-size: 19px; padding: 16px 30px; border-radius: 14px; box-shadow: 0 8px 30px rgba(255, 159, 28, .25); }
   .dl:hover { text-decoration: none; filter: brightness(1.06); }
   .dl svg { width: 22px; height: 22px; flex: none; }
+  .dls { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+  .dl.store { background: none; color: var(--text); border: 1px solid var(--line); box-shadow: none; }
+  .dl.store:hover { background: var(--card); filter: none; }
   .meta { color: var(--dim); font-size: 14px; margin-top: 12px; }
   .meta a { color: var(--dim); text-decoration: underline; }
 
@@ -150,11 +153,17 @@
   <header>
     <h1 data-i18n="h1">Windows এর জন্য Dynamic Island</h1>
     <p class="lead" data-i18n="lead">গানের সাথে সাথে লিরিক্স, AI এজেন্টের স্ট্যাটাস, color picker, ক্যালকুলেটর, clipboard history, রিমাইন্ডার আর আরো অনেক কিছু, সবই স্ক্রিনের কিনারায় ছোট্ট একটা notch এ। ফ্রি আর open source।</p>
-    <a class="dl" href="https://github.com/shabab239/WindyLand/releases/latest" data-dl>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
-      <span data-i18n="dl">Windows এর জন্য ডাউনলোড</span>
-    </a>
-    <div class="meta"><span id="dl-meta" data-i18n="meta">Windows 10 আর 11 · ফ্রি · admin access লাগে না</span> · <a href="https://github.com/shabab239/WindyLand/releases" data-i18n="all_versions">সব ভার্সন</a></div>
+    <div class="dls">
+      <a class="dl" href="https://github.com/shabab239/WindyLand/releases/latest" data-dl>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+        <span data-i18n="dl">Windows এর জন্য ডাউনলোড</span>
+      </a>
+      <a class="dl store" href="https://apps.microsoft.com/detail/9N03MB5MX4D8">
+        <svg viewBox="0 0 24 24"><path fill="#F25022" d="M2 2h9.5v9.5H2z"/><path fill="#7FBA00" d="M12.5 2H22v9.5h-9.5z"/><path fill="#00A4EF" d="M2 12.5h9.5V22H2z"/><path fill="#FFB900" d="M12.5 12.5H22V22h-9.5z"/></svg>
+        <span data-i18n="store">Microsoft Store থেকে নিন</span>
+      </a>
+    </div>
+    <div class="meta"><span data-i18n="store_note">Store ভার্সনে Windows কোনো সতর্কবার্তা দেখায় না আর আপডেট নিজে নিজেই হয়</span> · <span id="dl-meta" data-i18n="meta">Windows 10 আর 11 · ফ্রি · admin access লাগে না</span> · <a href="https://github.com/shabab239/WindyLand/releases" data-i18n="all_versions">সব ভার্সন</a></div>
     <img class="hero" src="images/hero-collage.png" alt="WindyLand: music with lyrics, alerts, AI agents, tools, system monitor and clipboard" width="1520" height="2562">
   </header>
 </div>
@@ -188,11 +197,11 @@
 
     <details class="help">
       <summary data-i18n="q1">Windows সতর্ক করছে কেন?</summary>
-      <div data-i18n="a1">WindyLand এখনো code signed না (সার্টিফিকেটের জন্য প্রতি বছর টাকা লাগে), তাই Windows পাবলিশারকে চেনে না। পুরো কোড <a href="https://github.com/shabab239/WindyLand">GitHub এ</a> আছে, আর প্রতিটা ইনস্টলার GitHub Actions ওই কোড থেকেই বানায়। ব্রাউজার যদি ডাউনলোড আটকে দেয়, ডাউনলোডের মেনু থেকে <b>Keep</b> বেছে নিন।</div>
+      <div data-i18n="a1">WindyLand এখনো code signed না (সার্টিফিকেটের জন্য প্রতি বছর টাকা লাগে), তাই Windows পাবলিশারকে চেনে না। পুরো কোড <a href="https://github.com/shabab239/WindyLand">GitHub এ</a> আছে, আর প্রতিটা ইনস্টলার GitHub Actions ওই কোড থেকেই বানায়। ব্রাউজার যদি ডাউনলোড আটকে দেয়, ডাউনলোডের মেনু থেকে <b>Keep</b> বেছে নিন। সতর্কবার্তা ছাড়া ইনস্টল করতে চাইলে <a href="https://apps.microsoft.com/detail/9N03MB5MX4D8">Microsoft Store ভার্সন</a> নিন।</div>
     </details>
     <details class="help">
       <summary data-i18n="q2">"Smart App Control blocked an app" দেখাচ্ছে?</summary>
-      <div data-i18n="a2">Windows 11 এর Smart App Control সব unsigned অ্যাপ আটকে দেয়, আলাদা করে একটা অ্যাপ allow করার উপায় নেই। ইনস্টল করতে হলে <b>Windows Security &gt; App &amp; browser control</b> থেকে এটা বন্ধ করতে হবে। অনেক Windows ভার্সনে Windows রিসেট না করে এটা আর চালু করা যায় না, তাই ভেবেচিন্তে সিদ্ধান্ত নিন।</div>
+      <div data-i18n="a2">সবচেয়ে সহজ: <a href="https://apps.microsoft.com/detail/9N03MB5MX4D8">Microsoft Store থেকে নিন</a>, Store ভার্সন Smart App Control আটকায় না। GitHub ইনস্টলারের ক্ষেত্রে: Windows 11 এর Smart App Control সব unsigned অ্যাপ আটকে দেয়, আলাদা করে একটা অ্যাপ allow করার উপায় নেই। ইনস্টল করতে হলে <b>Windows Security &gt; App &amp; browser control</b> থেকে এটা বন্ধ করতে হবে। অনেক Windows ভার্সনে Windows রিসেট না করে এটা আর চালু করা যায় না, তাই ভেবেচিন্তে সিদ্ধান্ত নিন।</div>
     </details>
     <details class="help">
       <summary data-i18n="q3">আনইনস্টল করবো কীভাবে?</summary>
@@ -205,7 +214,7 @@
     <p class="sub" data-i18n="feat_sub">প্রতিটা প্যানেল অপশনাল: যেটা লাগবে না, লুকিয়ে রাখুন।</p>
     <div class="grid">
       <div class="feat"><img loading="lazy" src="images/lyrics.png" alt="Synced lyrics"><div class="t"><h3 data-i18n="f1_h">মিউজিক + লিরিক্স</h3><p data-i18n="f1_p">Spotify, ব্রাউজার বা যেকোনো প্লেয়ার। গানের যে লাইন চলছে সেটা হাইলাইট হয়।</p></div></div>
-      <div class="feat"><img loading="lazy" src="images/agents.png" alt="AI agents"><div class="t"><h3 data-i18n="f2_h">AI এজেন্ট</h3><p data-i18n="f2_p">Hermes, Claude Code বা Codex কাজ করছে, আপনার OK চাইছে, নাকি কাজ শেষ, notch এই দেখা যায়।</p></div></div>
+      <div class="feat"><img loading="lazy" src="images/agents.png" alt="AI agents"><div class="t"><h3 data-i18n="f2_h">AI এজেন্ট</h3><p data-i18n="f2_p">Hermes, Claude Code বা Codex কাজ করছে, আপনার OK চাইছে, নাকি কাজ শেষ, notch এই দেখা যায়। (Hermes শুধু GitHub ভার্সনে।)</p></div></div>
       <div class="feat"><img loading="lazy" src="images/tools.png" alt="Color picker"><div class="t"><h3 data-i18n="f3_h">Tools</h3><p data-i18n="f3_p">স্ক্রিনের যেকোনো জায়গা থেকে color picker, ক্যালকুলেটর, QR code, unit converter (কাঠা, বিঘা, শতাংশ, মণসহ) আর টাইম জোন।</p></div></div>
       <div class="feat"><img loading="lazy" src="images/clipboard.png" alt="Clipboard history"><div class="t"><h3 data-i18n="f4_h">Clipboard history</h3><p data-i18n="f4_p">ক্লিক করলেই পেস্ট, সার্চ, পিন আর snippet। আপনি চালু না করা পর্যন্ত বন্ধ থাকে।</p></div></div>
       <div class="feat"><img loading="lazy" src="images/monitor.png" alt="System monitor"><div class="t"><h3 data-i18n="f5_h">System monitor</h3><p data-i18n="f5_p">CPU, RAM আর নেট স্পিড, শেষ এক মিনিটের গ্রাফসহ।</p></div></div>
@@ -235,10 +244,16 @@
   <div class="cta">
     <h2 data-i18n="cta_h">ট্রাই করে দেখুন</h2>
     <p class="sub" data-i18n="cta_sub">আইডিয়া বা বাগ? <a href="https://github.com/shabab239/WindyLand/issues">GitHub এ issue খুলুন</a>।</p>
-    <a class="dl" href="https://github.com/shabab239/WindyLand/releases/latest" data-dl>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
-      <span data-i18n="dl">Windows এর জন্য ডাউনলোড</span>
-    </a>
+    <div class="dls">
+      <a class="dl" href="https://github.com/shabab239/WindyLand/releases/latest" data-dl>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+        <span data-i18n="dl">Windows এর জন্য ডাউনলোড</span>
+      </a>
+      <a class="dl store" href="https://apps.microsoft.com/detail/9N03MB5MX4D8">
+        <svg viewBox="0 0 24 24"><path fill="#F25022" d="M2 2h9.5v9.5H2z"/><path fill="#7FBA00" d="M12.5 2H22v9.5h-9.5z"/><path fill="#00A4EF" d="M2 12.5h9.5V22H2z"/><path fill="#FFB900" d="M12.5 12.5H22V22h-9.5z"/></svg>
+        <span data-i18n="store">Microsoft Store থেকে নিন</span>
+      </a>
+    </div>
   </div>
 </div>
 
@@ -260,6 +275,8 @@
     lead: "Music with synced lyrics, AI agent status, a color picker, calculator, clipboard history, reminders and more, in a small notch at the edge of your screen. Free and open source.",
     dl: "Download for Windows",
     meta: "Windows 10 and 11 · free · no admin rights needed",
+    store: "Get it from Microsoft Store",
+    store_note: "The Store version shows no Windows warning and updates itself",
     all_versions: "all versions",
     news_h: "What's new",
     n0: "<b>A music visualizer:</b> under the player, bars move with the music in the colours of the album cover. Click them for bars, wave, pulse or off. The closed notch shows small bars beside the cover too.",
@@ -275,9 +292,9 @@
     s3_h: "Pick a look",
     s3_p: "A short welcome tour asks for a style and an edge. Hover the notch to open it, right-click it for settings.",
     q1: "Why does Windows warn me?",
-    a1: "WindyLand isn't code signed yet (a certificate costs money every year), so Windows doesn't know the publisher. The code is all <a href=\"https://github.com/shabab239/WindyLand\">on GitHub</a>, and every installer is built by GitHub Actions from that code. If the browser holds the download back, choose <b>Keep</b> from the download's menu.",
+    a1: "WindyLand isn't code signed yet (a certificate costs money every year), so Windows doesn't know the publisher. The code is all <a href=\"https://github.com/shabab239/WindyLand\">on GitHub</a>, and every installer is built by GitHub Actions from that code. If the browser holds the download back, choose <b>Keep</b> from the download's menu. To install with no warning at all, get the <a href=\"https://apps.microsoft.com/detail/9N03MB5MX4D8\">Microsoft Store version</a>.",
     q2: "\"Smart App Control blocked an app\"?",
-    a2: "Windows 11's Smart App Control blocks every unsigned app, with no way to allow just one. The only way to install is to turn it off in <b>Windows Security &gt; App &amp; browser control</b>. On many Windows versions it can't be turned back on without resetting Windows, so decide carefully.",
+    a2: "Easiest: <a href=\"https://apps.microsoft.com/detail/9N03MB5MX4D8\">get it from the Microsoft Store</a>; Smart App Control doesn't block the Store version. For the GitHub installer: Windows 11's Smart App Control blocks every unsigned app, with no way to allow just one. The only way to install is to turn it off in <b>Windows Security &gt; App &amp; browser control</b>. On many Windows versions it can't be turned back on without resetting Windows, so decide carefully.",
     q3: "How do I uninstall it?",
     a3: "Right-click the tray icon and choose <b>Uninstall WindyLand</b>, or use <b>Settings &gt; Apps</b> like any other app.",
     feat_h: "Much more than a notch",
@@ -285,7 +302,7 @@
     f1_h: "Music + synced lyrics",
     f1_p: "Spotify, browsers or any player. The current line lights up as it's sung.",
     f2_h: "AI agents",
-    f2_p: "See when Hermes, Claude Code or Codex is working, needs your OK, or is done.",
+    f2_p: "See when Hermes, Claude Code or Codex is working, needs your OK, or is done. (Hermes in the GitHub version only.)",
     f3_h: "Tools",
     f3_p: "Color picker for anything on screen, calculator, QR codes, unit converter and time zones.",
     f4_h: "Clipboard history",

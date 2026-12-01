@@ -90,6 +90,10 @@ pub fn plan(keep_data: bool) -> Vec<String> {
 }
 
 pub fn run(args: &[String]) -> i32 {
+    if crate::msstore::packaged() {
+        // The Store owns the install; it also removes the startup task.
+        return 1;
+    }
     let quiet = args.iter().any(|a| a == "--quiet");
     let dry = args.iter().any(|a| a == "--dry-run");
     let mut keep = args.iter().any(|a| a == "--keep-data");

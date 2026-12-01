@@ -21,6 +21,7 @@ mod mascot;
 mod modules;
 mod share;
 mod sound;
+mod msstore;
 mod store;
 mod taskbar;
 mod time;

@@ -64,6 +64,9 @@ fn exe_path() -> String {
 }
 
 pub fn startup_enabled() -> bool {
+    if crate::msstore::packaged() {
+        return crate::msstore::startup_enabled();
+    }
     unsafe {
         let mut size = 0u32;
         RegGetValueW(HKEY_CURRENT_USER, RUN_KEY, RUN_NAME, RRF_RT_REG_SZ, None, None, Some(&mut size)).is_ok()
@@ -87,6 +90,10 @@ pub fn startup_points_here() -> bool {
 }
 
 pub fn set_startup(on: bool) {
+    if crate::msstore::packaged() {
+        crate::msstore::set_startup(on);
+        return;
+    }
     unsafe {
         let mut key = HKEY::default();
         if RegOpenKeyExW(HKEY_CURRENT_USER, RUN_KEY, 0, KEY_SET_VALUE, &mut key).is_err() {
@@ -118,7 +125,10 @@ pub fn show_menu() {
         item(ID_TOUR, w!("Welcome tour"));
         item(ID_UPDATES, w!("Check for updates"));
         item(ID_ABOUT, w!("About WindyLand"));
-        item(ID_UNINSTALL, w!("Uninstall WindyLand..."));
+        // The Store copy is removed in Settings > Apps like any Store app.
+        if !crate::msstore::packaged() {
+            item(ID_UNINSTALL, w!("Uninstall WindyLand..."));
+        }
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
         item(ID_EXIT, w!("Exit"));
 
@@ -149,6 +159,7 @@ pub fn command(app: &mut App, id: u32) {
     match id {
         ID_SETTINGS => app.open_settings(),
         ID_TOUR => app.start_onboarding(),
+        ID_UPDATES if crate::msstore::packaged() => crate::msstore::open_store_updates(),
         ID_UPDATES => {
             if let Some(i) = app.modules.iter().position(|m| m.title() == "Updates") {
                 app.call(i, |m, c| m.action(crate::modules::update::A_CHECK_NOW, (0.0, 0.0), c));

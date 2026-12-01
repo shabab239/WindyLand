@@ -1,5 +1,14 @@
 # Changelog
 
+## Microsoft Store
+
+- WindyLand is on the Microsoft Store: https://apps.microsoft.com/detail/9N03MB5MX4D8
+  (no SmartScreen warning, not blocked by Smart App Control, updated by the
+  Store). The same exe as the GitHub release; packaged with `build-store.ps1`.
+  In the Store copy, startup uses the package's startup task, updates and
+  uninstall go through the Store, AppData is per-package, and the Hermes hook
+  is GitHub-only (Claude Code and Codex hooks work).
+
 ## 0.1.23
 
 - Music visualizer (#8): under the player, bars move with the music in the

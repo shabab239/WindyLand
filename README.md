@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/images/hero.png" alt="WindyLand" width="100%"></p>
 
-<p align="center"><a href="https://shabab239.github.io/WindyLand/"><b>Download for Windows</b></a> · <a href="https://shabab239.github.io/WindyLand/">Website</a> · <a href="docs/USER_GUIDE.md">User guide</a></p>
+<p align="center"><a href="https://apps.microsoft.com/detail/9N03MB5MX4D8"><b>Get it from Microsoft Store</b></a> · <a href="https://shabab239.github.io/WindyLand/"><b>Download for Windows</b></a> · <a href="https://shabab239.github.io/WindyLand/">Website</a> · <a href="docs/USER_GUIDE.md">User guide</a></p>
 
 # WindyLand
 
@@ -56,7 +56,13 @@ on. See the [privacy policy](PRIVACY.md).
 
 ## Install
 
-Download `WindyLandSetup-<version>.exe` from the
+**Microsoft Store (easiest):** [get WindyLand from the Store](https://apps.microsoft.com/detail/9N03MB5MX4D8).
+It installs with no Windows warning, isn't blocked by Smart App Control, and
+the Store keeps it updated. The Store version can show Claude Code and Codex
+in the AI agents tab, but not Hermes (Windows keeps Store apps out of
+Hermes' settings folder); use the GitHub installer for Hermes.
+
+**GitHub installer:** download `WindyLandSetup-<version>.exe` from the
 [website](https://shabab239.github.io/WindyLand/) or
 [Releases](https://github.com/shabab239/WindyLand/releases) and run it. It
 installs per user, no admin rights needed. A short welcome tour lets you pick
@@ -65,7 +71,7 @@ the look, and later versions install with one click from the notch.
 **Quick start:** hover the notch to open it, right-click it for settings,
 right-click and drag to move it. See the **[User guide](docs/USER_GUIDE.md)**.
 
-**"Smart App Control blocked an app"?** Releases aren't code signed, and
+**"Smart App Control blocked an app"?** Use the Store version. GitHub releases aren't code signed, and
 Windows 11's Smart App Control blocks unsigned apps with no way to allow just
 one. The only way to install on such a PC is to turn Smart App Control off in
 Windows Security > App & browser control. Note that on many

@@ -1757,7 +1757,8 @@ impl App {
             ui.toggle(right.cut_top(26.0, 2.0), "Slim down over maximized apps", st.make_room, S_MAKE_ROOM, accent);
             ui.toggle(right.cut_top(26.0, 8.0), "Check for updates automatically", st.update_check, S_UPDATE_AUTO, accent);
             let (a, b) = half(&mut right, 6.0);
-            ui.button(a, if checking { "Checking..." } else { "Check for updates" }, S_UPDATES);
+            let upd = if crate::msstore::packaged() { "Store updates" } else if checking { "Checking..." } else { "Check for updates" };
+            ui.button(a, upd, S_UPDATES);
             ui.button(b, "Open data folder", S_DATA);
             let (a, b) = half(&mut right, 6.0);
             ui.button(a, "GitHub page", S_GITHUB);
@@ -1874,6 +1875,7 @@ impl App {
             i if (S_CLIP_MODE..S_CLIP_MODE + ClipMode::ALL.len() as u32).contains(&i) => {
                 self.settings.clip_mode = ClipMode::ALL[(i - S_CLIP_MODE) as usize];
             }
+            S_UPDATES if crate::msstore::packaged() => crate::msstore::open_store_updates(),
             S_UPDATES => {
                 self.updates_clicked = self.t();
                 if let Some(i) = self.modules.iter().position(|m| m.title() == "Updates") {
@@ -1881,7 +1883,7 @@ impl App {
                 }
             }
             S_DATA => unsafe {
-                let d = HSTRING::from(crate::store::dir().display().to_string());
+                let d = HSTRING::from(crate::msstore::data_folder_view().display().to_string());
                 ShellExecuteW(None, w!("open"), &d, None, None, SW_SHOWNORMAL);
             },
             S_GITHUB => unsafe {
