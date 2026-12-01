@@ -7,6 +7,11 @@
 #ifndef OutDir
   #define OutDir "..\dist"
 #endif
+; Where cargo put the exe (build.ps1 passes it when cargo uses a shared
+; target folder).
+#ifndef ExeDir
+  #define ExeDir "..\target\release"
+#endif
 
 [Setup]
 AppId={{B064C2A6-7D1A-453A-AF15-9B046EEAE6A1}
@@ -58,7 +63,7 @@ Name: "desktop"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 Name: "updates"; Description: "{cm:UpdatesTask}"
 
 [Files]
-Source: "..\target\release\windyland.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#ExeDir}\windyland.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 
 [Registry]

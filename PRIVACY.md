@@ -1,6 +1,6 @@
 # Privacy policy
 
-_Last updated: 28 November 2026. Applies to WindyLand 0.1.23 and later._
+_Last updated: 1 December 2026. Applies to WindyLand 0.1.24 and later._
 
 WindyLand is a free, open-source app that runs on your PC. It has no
 accounts, no ads, no analytics and no telemetry. The developer receives no
@@ -16,6 +16,7 @@ Everything WindyLand keeps is stored as plain text files in
 |---|---|
 | `settings.txt` | Your settings (style, position, mascot, sound, and so on) |
 | `todo.txt` | Your to-do tasks and reminder times |
+| `notes.txt` | The notes you write in the Notes panel |
 | `water.txt` | Your water reminder settings and the amounts you logged |
 | `tools.txt` | The colors you picked and your converter choices (calculator history is not saved) |
 | `prayer.txt` | Your prayer times settings: city or the coordinates you typed, method and reminders |
@@ -47,6 +48,15 @@ to delete this folder too.
   itself.
 - **System status:** battery, network, volume, Caps Lock, keyboard language
   and Bluetooth state, to show alerts.
+- **Bluetooth battery:** the battery level Windows already keeps for your
+  connected Bluetooth devices (earbuds, headsets, mice, keyboards), read
+  every 10 seconds to show it on the notch and warn when it runs low. Only
+  kept in memory.
+- **Microphone muted:** whether your default recording device is muted in
+  Windows, read once a second to show the icon. WindyLand never listens to
+  the microphone and never changes its mute.
+- **Focus mode:** whether Windows focus / Do not disturb is on, to hold
+  WindyLand's own alerts while it is (you can switch this off).
 - **System monitor:** Windows' CPU, memory, network and disk counters, read
   once a second and kept only in memory (the last minute).
 - **AI agents** (off until you connect an agent): when you switch on Hermes,

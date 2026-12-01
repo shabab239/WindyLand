@@ -28,6 +28,7 @@ use crate::app::WM_APP_WAKE;
 use crate::gfx::*;
 use crate::modules::{Ctx, Module, Rel};
 use crate::store::{self, esc, unesc, ClipMode};
+use crate::textedit::{Key, TextEdit};
 use crate::time::unix_now;
 use crate::ui::Ui;
 
@@ -146,6 +147,8 @@ pub struct Clipboard {
     search: Option<String>,
     /// A new snippet being typed.
     snippet: Option<String>,
+    /// Caret and selection of the search / snippet box.
+    te: TextEdit,
 }
 
 impl Clipboard {
@@ -188,6 +191,7 @@ impl Clipboard {
             own: hwnd.0 as isize,
             last_paste: None,
             search: None,
+            te: TextEdit::new(),
             snippet: None,
         };
         c.load();
@@ -339,23 +343,17 @@ pub fn status_line(on: bool, mode: u8) -> String {
 }
 
 /// A one-line text box with a blinking caret (keyboard focus is the app's).
-fn field(ui: &mut Ui, r: Rect, text: &str, placeholder: &str) {
+fn field(te: &mut TextEdit, ui: &mut Ui, r: Rect, text: &str, placeholder: &str, multi: bool) {
     let r = r.centered(r.w, 26.0);
     ui.fill_rr(r, 8.0, col::TEXT.with_a(0.08));
     ui.stroke_rr(r, 8.0, col::BLUE.with_a(0.7), 1.0);
-    ui.hit(r, A_FIELD);
     let tr = r.inset_xy(10.0, 0.0);
     if text.is_empty() {
         ui.text(placeholder, tr, 11.5, col::FAINT, Weight::Regular, Align::Left);
     }
-    let one: String = text.replace(['\r', '\n'], " ");
-    let tw = ui.measure(&one, 12.0, Weight::Regular);
-    let align = if tw > tr.w - 6.0 { Align::Right } else { Align::Left };
-    ui.text(&one, Rect::new(tr.x, tr.y, tr.w - 4.0, tr.h), 12.0, col::TEXT, Weight::Regular, align);
-    if (ui.t * 1.8) as i64 % 2 == 0 {
-        let cx = if align == Align::Right { tr.r() - 4.0 } else { tr.x + tw + 1.0 };
-        ui.line(cx, tr.cy() - 7.0, cx, tr.cy() + 7.0, col::BLUE, 1.5);
-    }
+    // A snippet may hold several lines: the box shows the caret's line.
+    let area = if multi { tr.inset_xy(0.0, 5.0) } else { tr };
+    te.draw(ui, text, r, area, 12.0, col::TEXT, col::BLUE, A_FIELD, true, multi);
 }
 
 /// One line of preview text for an entry.
@@ -530,9 +528,9 @@ impl Module for Clipboard {
         let searching = self.search.is_some();
         ui.icon_btn(find.centered(26.0, 26.0), if searching { glyph::CLOSE } else { "\u{E721}" }, A_SEARCH, 11.0, if searching { col::BLUE } else { col::DIM }, Some(col::BTN), if searching { "Close search" } else { "Search the history" });
         if let Some(q) = self.search.clone() {
-            field(ui, head, &q, "Search, Enter pastes the first match");
+            field(&mut self.te, ui, head, &q, "Search, Enter pastes the first match", false);
         } else if let Some(t) = self.snippet.clone() {
-            field(ui, head, &t, "Type a snippet, Enter saves it");
+            field(&mut self.te, ui, head, &t, "Type a snippet, Enter saves it", true);
         } else {
             let status = status_line(on, mode);
             ui.text(&status, head, 12.0, if on { col::DIM } else { col::ACCENT }, Weight::Regular, Align::Left);
@@ -660,16 +658,16 @@ impl Module for Clipboard {
                     ctx.want_keyboard(false);
                 }
             }
-            0x08 => {
-                text.pop();
-            }
-            0x56 if ctrl => {
-                if let Some(t) = crate::modules::todo::clipboard_text() {
-                    let t: String = if searching { t.chars().filter(|c| !c.is_control()).take(100).collect() } else { t.chars().take(4000).collect() };
-                    text.push_str(&t);
+            _ => {
+                let max = if searching { 100 } else { 4000 };
+                let Clipboard { search, snippet, te, .. } = self;
+                let Some(text) = search.as_mut().or(snippet.as_mut()) else { return false };
+                let k = te.key(text, vk, ctrl, max, !searching);
+                if k == Key::Changed {
+                    self.scroll = 0.0;
                 }
+                return k != Key::Ignored;
             }
-            _ => return false,
         }
         self.scroll = 0.0;
         true
@@ -677,12 +675,20 @@ impl Module for Clipboard {
 
     fn chr(&mut self, c: char, _ctx: &mut Ctx) -> bool {
         let max = if self.search.is_some() { 100 } else { 4000 };
-        let Some(text) = self.editing() else { return false };
-        if c.is_control() || text.chars().count() >= max {
+        let Clipboard { search, snippet, te, .. } = self;
+        let Some(text) = search.as_mut().or(snippet.as_mut()) else { return false };
+        if te.chr(text, c, max) {
+            self.scroll = 0.0;
+        }
+        true
+    }
+
+    fn drag(&mut self, id: u32, from: Rel, to: Rel) -> bool {
+        if id != A_FIELD {
             return false;
         }
-        text.push(c);
-        self.scroll = 0.0;
+        let Some(text) = self.search.clone().or_else(|| self.snippet.clone()) else { return false };
+        self.te.drag(A_FIELD, &text, from, to);
         true
     }
 
@@ -711,6 +717,7 @@ impl Module for Clipboard {
                 if self.search.take().is_none() {
                     self.search = Some(String::new());
                     self.snippet = None;
+                    self.te.focus(A_FIELD, "");
                     ctx.want_keyboard(true);
                 } else {
                     ctx.want_keyboard(false);
@@ -721,12 +728,18 @@ impl Module for Clipboard {
                 if self.snippet.take().is_none() {
                     self.snippet = Some(String::new());
                     self.search = None;
+                    self.te.focus(A_FIELD, "");
                     ctx.want_keyboard(true);
                 } else {
                     ctx.want_keyboard(false);
                 }
             }
-            A_FIELD => ctx.want_keyboard(true),
+            A_FIELD => {
+                if let Some(text) = self.search.clone().or_else(|| self.snippet.clone()) {
+                    self.te.click(A_FIELD, &text, _rel);
+                }
+                ctx.want_keyboard(true);
+            }
             A_TOGGLE => {
                 ctx.settings.clip_on = !ctx.settings.clip_on;
                 ctx.settings.save();

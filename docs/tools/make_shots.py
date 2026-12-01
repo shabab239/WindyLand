@@ -110,6 +110,7 @@ def make(data, run, read_raw, wallpaper, fake_windows, rounded_mask, font):
         [("panel_timer", "Timer and stopwatch"), ("panel_pomodoro", "Pomodoro")],
         [("panel_todo", "To-do with reminders"), ("panel_water", "Water reminder")],
         [("panel_prayer", "Prayer times"), ("panel_shelf", "File shelf and screenshots")],
+        [("panel_notes", "Notes that save by themselves"), ("settings_more", "Focus mode and earbuds battery")],
     ]
     cw = W - 2 * PAD
     gap = 22
@@ -206,7 +207,7 @@ def make(data, run, read_raw, wallpaper, fake_windows, rounded_mask, font):
     hero.alpha_composite(collage, (PAD, PAD))
     page_img = page_chips(hero, "WindyLand", "A Dynamic Island for Windows: music, AI agents, tools, reminders and more. Free and open source.",
                           ["Music + lyrics", "AI agents", "Color picker", "Calculator", "QR codes", "Converter", "System monitor", "Clipboard",
-                           "Screenshots", "File shelf", "Notifications", "Prayer times", "Timer", "Pomodoro", "To-do", "Water", "8 mascots", "Taskbar mascot"])
+                           "Screenshots", "File shelf", "Notifications", "Prayer times", "Timer", "Pomodoro", "To-do", "Notes", "Water", "Mic muted icon", "Focus mode", "Earbuds battery", "8 mascots", "Taskbar mascot"])
     page_img.save(IMAGES / "hero.png")
     print("   hero")
 
@@ -224,12 +225,14 @@ def make(data, run, read_raw, wallpaper, fake_windows, rounded_mask, font):
     single("settings", "settings_general", "Settings", "Right-click the notch. Style, position, mascot, sound and more.", ["Notch style", "Position", "Mascot", "Sound", "Start with Windows"])
     single("prayer", "panel_prayer", "Prayer times", "Worked out on your PC for your city, with optional reminders.", ["16 cities or any place", "Hanafi or Shafi Asr", "Minute nudges"])
     single("agents", "panel_agents", "AI agents", "See when Hermes, Claude Code or Codex is working, needs your OK, or is done.", ["Connect with one click", "Status only, stays on your PC", "Alerts when it needs you"])
+    single("notes", "panel_notes", "Notes", "A few quick notes that save by themselves. Click anywhere in the text to edit it.", ["Saves by itself", "Select, copy, paste, undo", "Up to 8 notes"])
     single("monitor", "panel_monitor", "System monitor", "CPU, memory and network speed, with a minute of history.", ["Free disk space", "Optional on the closed notch"])
     single("tools", "panel_tools_color", "Color picker", "Pick any color on your screen, then copy it as HEX, RGB or HSL.", ["Magnifier", "Recent colors", "Contrast check"])
     single("tools-calc", "panel_tools_calc", "Calculator", "Type a sum and see the answer as you type.", ["15% and +10%", "sqrt, sin, 5!", "Hex and binary"])
     single("tools-qr", "panel_tools_qr", "QR code", "Whatever you copy, as a QR code for your phone.", ["From clipboard or typed", "Copy as image", "Works offline"])
     single("tools-convert", "panel_tools_convert", "Converter", "Units, including katha, bigha and maund, and world time zones.", ["Length to data", "Bangladesh units", "12 cities"])
     single("tools-zones", "panel_tools_zones", "Time zones", "What time it is in 12 cities, now or an hour from now.", ["Daylight saving handled", "Pick any city as base"])
+    single("settings-more", "settings_more", "More settings", "Focus mode and the earbuds battery.", ["Follow Windows focus", "During Pomodoro focus", "Battery on the notch"])
     single("settings-privacy", "settings_privacy", "Privacy settings", "Notifications, mic and camera dots, and clipboard history: all opt-in.", ["Windows notifications", "Hide message text", "Mute apps"])
     single("tour", "tour_style", "Welcome tour", "First run asks how the notch should look, then where it sits.", ["Full", "Compact", "Pill", "Hidden"])
     single("notifications", "toast_notification", "Windows notifications", "Other apps' notifications drop out of the notch, with their icon and colour.", ["Click to open the app", "Mute an app", "Respects Do Not Disturb"], min_h=300)

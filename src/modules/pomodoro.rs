@@ -38,6 +38,7 @@ const A_SHORT: u32 = 11;
 const A_LONG: u32 = 12;
 const A_TOAST_START: u32 = 20;
 const A_TOAST_LATER: u32 = 21;
+const A_FOCUS_MODE: u32 = 30;
 /// `--render-docs` hook: a focus session part-way through.
 pub const A_DEMO: u32 = 999;
 
@@ -69,6 +70,11 @@ impl Pomodoro {
         };
         p.left = p.total();
         p
+    }
+
+    /// Tell Focus mode whether a focus session is running.
+    fn sync_focus(&self) {
+        crate::modules::focus::POMO.store(self.running && self.phase == Phase::Focus, std::sync::atomic::Ordering::Relaxed);
     }
 
     fn total(&self) -> f64 {
@@ -153,6 +159,7 @@ impl Module for Pomodoro {
             A_LONG => "Long break (15 min)",
             A_TOAST_START => "Start the next session now",
             A_TOAST_LATER => "Not now",
+            A_FOCUS_MODE => "Focus mode: water, Bluetooth, copy and notification alerts wait until you turn it off",
             _ => "",
         }
     }
@@ -178,6 +185,7 @@ impl Module for Pomodoro {
         if self.running && self.remaining() <= 0.0 {
             self.finish(ctx);
         }
+        self.sync_focus();
     }
 
     fn draw(&mut self, ui: &mut Ui, mut r: Rect) {
@@ -209,9 +217,17 @@ impl Module for Pomodoro {
         ui.button(row.cut_left(80.0, 8.0), "Skip", A_SKIP);
 
         let dots: String = (0..4).map(|i| if i < self.cycle % 4 { '●' } else { '○' }).collect();
+        let mut last = r.cut_top(22.0, 0.0);
+        let on = crate::modules::focus::MANUAL.load(std::sync::atomic::Ordering::Relaxed);
+        let fm = last.cut_right(ui.measure("Focus mode", 11.5, Weight::Semi) + 34.0, 6.0);
+        ui.chip(fm, "", A_FOCUS_MODE, on, crate::modules::focus::COLOR);
+        let mut inner = fm.inset_xy(10.0, 0.0);
+        let fg = if on { crate::modules::focus::COLOR } else { col::DIM };
+        ui.icon(crate::modules::focus::MOON, inner.cut_left(12.0, 5.0), 10.5, fg);
+        ui.text("Focus mode", inner, 11.5, fg, Weight::Semi, Align::Left);
         ui.text(
             &format!("{dots}   {} focus session{} today", self.today, if self.today == 1 { "" } else { "s" }),
-            r.cut_top(18.0, 0.0),
+            last,
             11.0,
             col::DIM,
             Weight::Regular,
@@ -234,6 +250,10 @@ impl Module for Pomodoro {
             A_SHORT => self.set_phase(Phase::Short),
             A_LONG => self.set_phase(Phase::Long),
             A_TOAST_START => self.start(),
+            A_FOCUS_MODE => {
+                let on = crate::modules::focus::MANUAL.load(std::sync::atomic::Ordering::Relaxed);
+                crate::modules::focus::set_manual(!on);
+            }
             A_DEMO => {
                 self.set_phase(Phase::Focus);
                 self.cycle = 2;
@@ -242,6 +262,12 @@ impl Module for Pomodoro {
                 self.running = true;
             }
             _ => {}
+        }
+        // Focus mode follows at once (the app ticks on this wake-up).
+        self.sync_focus();
+        unsafe {
+            use windows::Win32::Foundation::{LPARAM, WPARAM};
+            let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(ctx.hwnd, crate::app::WM_APP_WAKE, WPARAM(0), LPARAM(0));
         }
     }
 

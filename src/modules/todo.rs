@@ -4,6 +4,7 @@
 use crate::gfx::*;
 use crate::modules::{Ctx, Module, Rel, Toast};
 use crate::store::{self, esc, unesc};
+use crate::textedit::{Key, TextEdit};
 use crate::time::{fmt_mod, unix_now, Now};
 use crate::ui::Ui;
 
@@ -53,6 +54,8 @@ pub struct Todo {
     scroll: f32,
     max_scroll: f32,
     editor: Option<Editor>,
+    /// Caret and selection of the title field.
+    te: TextEdit,
 }
 
 impl Todo {
@@ -81,7 +84,7 @@ impl Todo {
             next_id = next_id.max(id + 1);
             tasks.push(task);
         }
-        Todo { tasks, next_id, scroll: 0.0, max_scroll: 0.0, editor: None }
+        Todo { tasks, next_id, scroll: 0.0, max_scroll: 0.0, editor: None, te: TextEdit::new() }
     }
 
     fn save(&self) {
@@ -128,6 +131,7 @@ impl Todo {
             }
             None => (String::new(), None),
         };
+        self.te.focus(A_FIELD, &text);
         self.editor = Some(Editor { id, text, due });
         ctx.want_keyboard(true);
     }
@@ -254,14 +258,7 @@ impl Todo {
             ui.text("Task title", tr, 13.0, col::FAINT, Weight::Regular, Align::Left);
         }
         let shown = ed.text.clone();
-        let tw = ui.measure(&shown, 13.0, Weight::Regular);
-        // Keep the caret visible for long titles by right-aligning overflow.
-        let align = if tw > tr.w - 6.0 { Align::Right } else { Align::Left };
-        ui.text(&shown, Rect::new(tr.x, tr.y, tr.w - 4.0, tr.h), 13.0, col::TEXT, Weight::Regular, align);
-        if (ui.t * 1.8) as i64 % 2 == 0 {
-            let cx = if align == Align::Right { tr.r() - 4.0 } else { tr.x + tw + 1.0 };
-            ui.line(cx, tr.cy() - 8.0, cx, tr.cy() + 8.0, col::YELLOW, 1.5);
-        }
+        self.te.draw(ui, &shown, field, tr, 13.0, col::TEXT, col::YELLOW, A_FIELD, true, false);
 
         let mut row = r.cut_top(26.0, 10.0);
         ui.icon(glyph::ALARM, row.cut_left(18.0, 6.0), 12.0, col::DIM);
@@ -386,7 +383,12 @@ impl Module for Todo {
             A_ADD => self.open_editor(None, ctx),
             A_SAVE => self.commit(ctx),
             A_CANCEL => self.cancel(ctx),
-            A_FIELD => ctx.want_keyboard(true),
+            A_FIELD => {
+                if let Some(e) = &self.editor {
+                    self.te.click(A_FIELD, &e.text, _rel);
+                }
+                ctx.want_keyboard(true);
+            }
             A_CLEAR_DONE => {
                 self.tasks.retain(|t| !t.done);
                 self.save();
@@ -428,37 +430,29 @@ impl Module for Todo {
     fn key(&mut self, vk: u16, ctrl: bool, ctx: &mut Ctx) -> bool {
         let Some(ed) = &mut self.editor else { return false };
         match vk {
-            0x0D => self.commit(ctx),         // Enter
-            0x1B => self.cancel(ctx),         // Esc
-            0x08 => {
-                // Backspace (Ctrl+Backspace deletes a word)
-                if ctrl {
-                    let trimmed = ed.text.trim_end().to_string();
-                    let cut = trimmed.rfind(' ').map(|i| i + 1).unwrap_or(0);
-                    ed.text.truncate(cut);
-                } else {
-                    ed.text.pop();
-                }
-            }
-            0x56 if ctrl => {
-                // Ctrl+V
-                if let Some(s) = clipboard_text() {
-                    ed.text.push_str(s.lines().next().unwrap_or(""));
-                }
-            }
-            _ => return false,
+            0x0D => self.commit(ctx), // Enter
+            0x1B => self.cancel(ctx), // Esc
+            _ => return self.te.key(&mut ed.text, vk, ctrl, 120, false) != Key::Ignored,
         }
         true
     }
 
     fn chr(&mut self, c: char, _ctx: &mut Ctx) -> bool {
         if let Some(ed) = &mut self.editor {
-            if ed.text.chars().count() < 120 {
-                ed.text.push(c);
-            }
+            self.te.chr(&mut ed.text, c, 120);
             true
         } else {
             false
+        }
+    }
+
+    fn drag(&mut self, id: u32, from: Rel, to: Rel) -> bool {
+        match (&self.editor, id) {
+            (Some(e), A_FIELD) => {
+                self.te.drag(A_FIELD, &e.text, from, to);
+                true
+            }
+            _ => false,
         }
     }
 
@@ -503,7 +497,7 @@ pub(crate) fn clipboard_text() -> Option<String> {
                 return None;
             }
             let mut len = 0;
-            while *p.add(len) != 0 && len < 4096 {
+            while *p.add(len) != 0 && len < 100_000 {
                 len += 1;
             }
             let s = String::from_utf16_lossy(std::slice::from_raw_parts(p, len));

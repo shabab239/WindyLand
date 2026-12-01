@@ -32,6 +32,9 @@ const CANVAS_H: f32 = 360.0;
 const TAB_H: f32 = 30.0;
 /// Space between tab icons (tight: there are up to a dozen tabs).
 const TAB_GAP: f32 = 2.0;
+/// Width of one tab icon slot (the pill); a bit narrower than TAB_H so
+/// twelve panels still leave room for the header title.
+const TAB_W: f32 = 28.0;
 const PAD: f32 = 16.0;
 /// Tab bar hits use this module index.
 const APP_HIT: usize = usize::MAX;
@@ -53,7 +56,7 @@ const O_BACK: u32 = 2;
 const O_SKIP: u32 = 3;
 const O_STYLE: u32 = 10; // + index into NotchStyle::ALL
 const O_EDGE: u32 = 20; // + index into Edge::ALL
-const ONBOARD_STEPS: u8 = 5;
+const ONBOARD_STEPS: u8 = 6;
 /// Tour step 3: how to use it.
 const TOUR_TIPS: [(&str, &str, &str); 4] = [
     (glyph::PLAY, "Hover to open", "Click works too. Move the mouse away and it closes."),
@@ -69,7 +72,15 @@ const TOUR_PANELS: [(&str, &str, &str); 4] = [
     (glyph::PASTE, "Clipboard & Shelf", "Click to paste. Shelf: drag all files out, or Share them."),
 ];
 
-/// Tour step 4: what's in Settings, at a glance.
+/// Tour step 5: notes, mic, Focus mode and earbuds.
+const TOUR_KEYS: [(&str, &str, &str); 4] = [
+    ("\u{E70B}", "Notes", "Quick notes that save by themselves."),
+    ("\u{EC54}", "Mic muted", "A red icon beside the notch while your mic is off."),
+    ("\u{E708}", "Focus mode", "Chatty alerts wait. Turn it on in the Pomodoro panel."),
+    ("\u{E7F6}", "Earbuds battery", "Shows on the closed notch, warns when low."),
+];
+
+/// Last tour step: what's in Settings, at a glance.
 const TOUR_SETTINGS: [(&str, &str, &str); 8] = [
     ("\u{E771}", "Style & edge", "4 looks; slims over full windows"),
     ("\u{E76E}", "Mascot", "In the notch or taskbar"),
@@ -97,7 +108,7 @@ const S_CLIP_ON: u32 = 66;
 const S_PRIVACY: u32 = 67;
 const S_CLIP_MODE: u32 = 70; // + index into ClipMode::ALL
 const S_SOUND: u32 = 80; // + index into Sound::ALL
-const S_PAGE: u32 = 90; // + page index (General, Privacy, Panels)
+const S_PAGE: u32 = 90; // + page index (General, Privacy, Panels, More)
 const S_NOTIF_ON: u32 = 100;
 const S_NOTIF_TEXT: u32 = 101;
 const S_NOTIF_BANNERS: u32 = 102;
@@ -111,6 +122,9 @@ const S_PANEL: u32 = 120; // + module index
 const S_CLOCK12: u32 = 110;
 const S_MAKE_ROOM: u32 = 111;
 const S_COPY_TOAST: u32 = 112;
+const S_FOCUS_WIN: u32 = 115;
+const S_FOCUS_POMO: u32 = 116;
+const S_BT_LIVE: u32 = 117;
 /// Hit id of a toast's body (clicking the toast itself, not a button).
 const TOAST_BODY: u32 = 999;
 
@@ -196,6 +210,11 @@ pub struct App {
     last_leave: f64,
     mouse: (f32, f32),
     press: Option<(Hit, (f32, f32))>,
+    /// The current press turned into a drag the module used (text
+    /// selection), so releasing it is not a click.
+    press_drag: bool,
+    /// First half of a UTF-16 surrogate pair from WM_CHAR (emoji).
+    surrogate: Option<u16>,
     pub drag_files: bool,
     pub dragging_out: bool,
     leave_at: Option<f64>,
@@ -270,7 +289,7 @@ pub struct App {
     /// `cursor_on_notch`.
     fake_cursor: Option<(f32, f32)>,
     /// Self-test: space left at the bottom of each Settings page.
-    settings_room: [f32; 3],
+    settings_room: [f32; 4],
     /// Hit under the mouse with a tooltip: (module, id, since, suppressed by a click).
     tip: Option<(usize, u32, f64, bool)>,
     pub deferred: Vec<Deferred>,
@@ -377,6 +396,8 @@ impl App {
                 last_leave: -1.0,
                 mouse: (-1e4, -1e4),
                 press: None,
+                press_drag: false,
+                surrogate: None,
                 drag_files: false,
                 dragging_out: false,
                 leave_at: None,
@@ -422,7 +443,7 @@ impl App {
                 passthrough: false,
                 poll_since: None,
                 fake_cursor: None,
-                settings_room: [0.0; 3],
+                settings_room: [0.0; 4],
                 tip: None,
                 deferred: Vec::new(),
                 pet: None,
@@ -559,6 +580,11 @@ impl App {
     /// Queue a toast. Its chime plays when it actually appears on screen
     /// (see `frame`), never while the notch is hidden behind a full-screen app.
     fn push_toast(&mut self, t: Toast) {
+        // Focus mode: chatty alerts wait until it ends.
+        if crate::modules::focus::holds(&t) {
+            crate::modules::focus::hold(t);
+            return;
+        }
         let now = self.t();
         let hidden = self.hidden;
         if let Some((cur, end)) = &mut self.toast {
@@ -606,6 +632,11 @@ impl App {
     pub fn tick(&mut self) {
         for i in 0..self.modules.len() {
             self.call(i, |m, c| m.tick(c));
+        }
+        // Focus mode ended: the alerts it held come now (the Focus module
+        // queued its summary first).
+        for t in crate::modules::focus::released() {
+            self.push_toast(t);
         }
         let tabs = self.tab_list();
         if !tabs.contains(&self.tab) {
@@ -1381,8 +1412,9 @@ impl App {
         }
         if mode != Mode::Expanded {
             let dots = self.indicators();
-            if !dots.is_empty() {
-                self.draw_dots(&dots, notch);
+            let icons = self.status_icons();
+            if !dots.is_empty() || !icons.is_empty() {
+                self.draw_dots(&dots, &icons, notch);
             }
         }
         if dist <= 0.0 {
@@ -1465,7 +1497,7 @@ impl App {
         let mut bar = self.content_rect(notch, 6.0, PAD, PAD).cut_top(TAB_H, 8.0);
         let now = Now::get();
         let mouse = self.mouse;
-        let slot = TAB_H + TAB_GAP;
+        let slot = TAB_W + TAB_GAP;
         let tabs = self.tab_list();
         self.tab_bar = bar;
         // The highlight pill glides to the selected tab (or the gear).
@@ -1489,21 +1521,22 @@ impl App {
         let gp = ((t - self.switch_t) / 0.55).clamp(0.0, 1.0) as f32;
         let accent = if self.settings_open { col::TEXT } else { self.modules[self.tab].accent() };
         let indicators = self.indicators();
+        let status = self.status_icons();
         {
             let mut ui = Ui { g: &mut self.gfx, hits: &mut self.hits, module: APP_HIT, mouse, t };
-            let pill = Rect::new(bar.x + self.pill_off, bar.y, TAB_H, TAB_H);
+            let pill = Rect::new(bar.x + self.pill_off, bar.y, TAB_W, TAB_H);
             if gp < 1.0 {
                 let fade = (1.0 - gp) * (1.0 - gp);
-                let (cx, cy) = (bar.x + sel_off + TAB_H / 2.0, bar.cy());
+                let (cx, cy) = (bar.x + sel_off + TAB_W / 2.0, bar.cy());
                 for k in 0..5 {
                     let rad = TAB_H * 0.5 + 1.0 + k as f32 * 3.0 + gp * 6.0;
                     ui.circle(cx, cy, rad, accent.with_a(0.16 * fade * (1.0 - k as f32 / 5.0)));
                 }
             }
             let pill_c = col::TEXT.with_a(0.16).lerp(accent.with_a(0.42), (1.0 - gp) * 0.8);
-            ui.fill_rr(pill, TAB_H / 2.0, pill_c);
+            ui.fill_rr(pill, TAB_W / 2.0, pill_c);
             for &i in &tabs {
-                let tr = bar.cut_left(TAB_H, TAB_GAP);
+                let tr = bar.cut_left(TAB_W, TAB_GAP);
                 let m = &self.modules[i];
                 let sel = i == self.tab && !self.settings_open;
                 let fg = if sel && gp < 1.0 {
@@ -1529,7 +1562,7 @@ impl App {
             }
             // Settings gear, set slightly apart from the tabs.
             bar.cut_left(4.0, 0.0);
-            let gr = bar.cut_left(TAB_H, TAB_GAP);
+            let gr = bar.cut_left(TAB_W, TAB_GAP);
             let fg = if self.settings_open { col::TEXT } else { col::DIM };
             ui.icon_btn(gr, glyph::SETTINGS, GEAR, 14.0, fg, None, if self.settings_open { "Close settings" } else { "Settings" });
             // Title of the current tab + date/time on the right. With many
@@ -1539,7 +1572,11 @@ impl App {
             let tw = ui.measure(&time, 14.0, Weight::Semi);
             let tr = bar.cut_right(tw + 2.0, 8.0);
             ui.text(&time, tr, 14.0, col::TEXT, Weight::Semi, Align::Right);
-            // Mic / camera in-use dots sit just left of the clock.
+            // Status icons, then mic / camera in-use dots, left of the clock.
+            for &(g, c) in status.iter().rev() {
+                let d = bar.cut_right(16.0, 2.0);
+                ui.icon(g, d, 11.0, c);
+            }
             for c in indicators.iter().rev() {
                 let d = bar.cut_right(10.0, 2.0);
                 ui.circle(d.cx(), d.cy(), 3.5, *c);
@@ -1599,9 +1636,30 @@ impl App {
     /// Mic / camera dots just beside the closed notch (or toast), on the
     /// screen edge, like a phone's privacy dots. A dark rim keeps them
     /// visible on white windows.
-    fn draw_dots(&mut self, dots: &[Color], notch: Rect) {
+    fn draw_dots(&mut self, dots: &[Color], icons: &[(&'static str, Color)], notch: Rect) {
         let edge = self.edge();
         let n = dots.len() as f32;
+        // Status icons (mic muted, Focus mode) come after the dots, a bit
+        // bigger, each in a dark disc.
+        let ni = icons.len() as f32;
+        for (k, &(g, c)) in icons.iter().enumerate() {
+            let off = 10.0 + n * 12.0 + 4.0 + k as f32 * 20.0;
+            let (mut x, mut y) = match edge {
+                Edge::Top => (notch.r() + off, 9.0),
+                Edge::Bottom => (notch.r() + off, CANVAS_H - 9.0),
+                Edge::Left => (9.0, notch.b() + off),
+                Edge::Right => (CANVAS_W - 9.0, notch.b() + off),
+            };
+            if x > CANVAS_W - 10.0 {
+                x = notch.x - 10.0 - n * 12.0 - 4.0 - (ni - 1.0 - k as f32) * 20.0;
+            }
+            if y > CANVAS_H - 10.0 && edge.vertical() {
+                y = notch.y - 10.0 - n * 12.0 - 4.0 - (ni - 1.0 - k as f32) * 20.0;
+            }
+            self.gfx.circle(x, y, 8.5, col::NOTCH.with_a(0.92));
+            self.gfx.stroke_circle(x, y, 8.5, c.with_a(0.55), 1.0);
+            self.gfx.icon(g, Rect::new(x - 8.0, y - 8.0, 16.0, 16.0), 9.0, c);
+        }
         for (k, c) in dots.iter().enumerate() {
             let off = 10.0 + k as f32 * 12.0;
             let (mut x, mut y) = match edge {
@@ -1628,6 +1686,11 @@ impl App {
         let (nw, nh) = self.modules[i].size();
         let (w, h) = (nw.min(r.w), nh.min(r.h));
         Rect::new(r.x + (r.w - w) / 2.0, r.y + (r.h - h) / 2.0, w, h)
+    }
+
+    /// Status icons (mic muted, Focus mode) from every enabled module.
+    pub fn status_icons(&self) -> Vec<(&'static str, Color)> {
+        (0..self.modules.len()).filter(|&i| self.enabled(i)).flat_map(|i| self.modules[i].status_icons()).collect()
     }
 
     /// Privacy dots (mic / camera in use) from every module.
@@ -1740,9 +1803,9 @@ impl App {
         let v = format!("WindyLand {}  ·  right-click the notch for settings", crate::modules::update::VERSION);
         ui.text(&v, foot, 10.0, col::FAINT, Weight::Regular, Align::Left);
 
-        // The right column has three pages.
+        // The right column has four pages.
         let seg = right.cut_top(26.0, 12.0);
-        for (i, (cell, name)) in seg.columns(3, 6.0).into_iter().zip(["General", "Privacy", "Panels"]).enumerate() {
+        for (i, (cell, name)) in seg.columns(4, 5.0).into_iter().zip(["General", "Privacy", "Panels", "More"]).enumerate() {
             ui.chip(cell, name, S_PAGE + i as u32, page == i as u8, accent);
         }
         let half = |rr: &mut Rect, gap: f32| {
@@ -1784,6 +1847,15 @@ impl App {
             }
             ui.text_wrap("A hidden panel is off: no tab, no reminders. Scroll the wheel on the open notch to switch panels.", right.cut_top(28.0, 0.0), 10.5, col::DIM, Weight::Regular, Align::Left);
             self.settings_room[2] = r.b() - right.y;
+        } else if page == 3 {
+            label(&mut ui, right.cut_top(16.0, 2.0), "Focus mode (holds chatty alerts)");
+            let win = st.extra.get("focus_windows").map_or(true, |v| v != "0");
+            let pomo = st.extra.get("focus_pomodoro").map_or(true, |v| v != "0");
+            ui.toggle(right.cut_top(26.0, 0.0), "Follow Windows focus", win, S_FOCUS_WIN, accent);
+            ui.toggle(right.cut_top(26.0, 4.0), "During Pomodoro focus", pomo, S_FOCUS_POMO, accent);
+            let bt = st.extra.get("bt_battery_live").map_or(true, |v| v != "0");
+            ui.toggle(right.cut_top(26.0, 0.0), "Earbuds battery on notch", bt, S_BT_LIVE, accent);
+            self.settings_room[3] = r.b() - right.y;
         } else {
             label(&mut ui, right.cut_top(16.0, 2.0), "Windows notifications");
             ui.toggle(right.cut_top(26.0, 0.0), "Show them in the notch", st.notif_on, S_NOTIF_ON, accent);
@@ -1846,7 +1918,16 @@ impl App {
                 self.settings.make_room = !self.settings.make_room;
                 self.sync_passthrough();
             }
-            i if (S_PAGE..S_PAGE + 3).contains(&i) => self.settings_page = (i - S_PAGE) as u8,
+            i if (S_PAGE..S_PAGE + 4).contains(&i) => self.settings_page = (i - S_PAGE) as u8,
+            S_FOCUS_WIN | S_FOCUS_POMO | S_BT_LIVE => {
+                let key = match id {
+                    S_FOCUS_WIN => "focus_windows",
+                    S_FOCUS_POMO => "focus_pomodoro",
+                    _ => "bt_battery_live",
+                };
+                let on = self.settings.extra.get(key).map_or(true, |v| v != "0");
+                self.settings.extra.insert(key.into(), if on { "0" } else { "1" }.into());
+            }
             S_MASCOT_ALWAYS => self.settings.mascot_always = !self.settings.mascot_always,
             S_TASKBAR_PET => {
                 let on = self.settings.extra.get("taskbar_pet").map_or(false, |v| v == "1");
@@ -1971,6 +2052,7 @@ impl App {
             1 => ("Where should it sit?", "Or right-drag the notch to any edge, on any screen."),
             2 => ("How to use it", "Three quick tips."),
             3 => ("A few panels worth knowing", "Hide any of them in Settings > Panels."),
+            4 => ("New: notes and Focus mode", "Focus mode and the earbuds battery are in Settings > More."),
             _ => (TOUR_Q_SETTINGS, "That's it. Enjoy!"),
         };
         ui.text(question, r.cut_top(20.0, 2.0), 12.5, col::DIM, Weight::Regular, Align::Left);
@@ -2044,8 +2126,12 @@ impl App {
                     ui.chip(cell, e.label(), O_EDGE + i as u32, st.edge == e, accent);
                 }
             }
-            2 | 3 => {
-                let cards: &[(&str, &str, &str)] = if step == 2 { &TOUR_TIPS } else { &TOUR_PANELS };
+            2..=4 => {
+                let cards: &[(&str, &str, &str)] = match step {
+                    2 => &TOUR_TIPS,
+                    3 => &TOUR_PANELS,
+                    _ => &TOUR_KEYS,
+                };
                 for (cell, &(g, title, sub)) in body.columns(cards.len(), 10.0).into_iter().zip(cards) {
                     ui.fill_rr(cell, 12.0, col::BTN);
                     let mut c = cell.inset(10.0);
@@ -2296,10 +2382,21 @@ impl App {
         // Dragging something out of a module?
         if let Some((hit, p0)) = self.press {
             let moved = (x - p0.0).abs() + (y - p0.1).abs();
-            if moved > 6.0 && hit.module < self.modules.len() {
+            let mut out = false;
+            if moved > 6.0 && hit.module < self.modules.len() && !self.press_drag {
                 if let Some(paths) = self.modules[hit.module].drag_out(hit.id) {
                     self.press = None;
+                    out = true;
+                    unsafe {
+                        let _ = ReleaseCapture();
+                    }
                     self.deferred.push(Deferred::DragOut(paths));
+                }
+            }
+            if !out && (moved > 3.0 || self.press_drag) && hit.module < self.modules.len() {
+                let rel = |px: f32, py: f32| ((px - hit.rect.x) / hit.rect.w.max(1.0), (py - hit.rect.y) / hit.rect.h.max(1.0));
+                if self.modules[hit.module].drag(hit.id, rel(p0.0, p0.1), rel(x, y)) {
+                    self.press_drag = true;
                 }
             }
         }
@@ -2333,7 +2430,10 @@ impl App {
         self.tip = None;
         self.last_leave = self.t();
         self.mouse = (-1e4, -1e4);
-        self.press = None;
+        // A text selection drag holds the mouse capture and keeps going.
+        if unsafe { GetCapture() } != self.hwnd {
+            self.press = None;
+        }
         // The big settings panel is easy to overshoot; give it more slack.
         self.leave_at = Some(self.t() + if self.settings_open { 0.9 } else { 0.35 });
         self.request_frame();
@@ -2341,6 +2441,13 @@ impl App {
 
     fn on_down(&mut self, x: f32, y: f32) {
         self.press = self.hit_at(x, y).map(|h| (h, (x, y)));
+        self.press_drag = false;
+        if self.press.map_or(false, |(h, _)| h.module < self.modules.len()) && !crate::modules::agents::ISOLATED.load(std::sync::atomic::Ordering::Relaxed) {
+            // Keep mouse moves coming while selecting text past the notch.
+            unsafe {
+                SetCapture(self.hwnd);
+            }
+        }
         // A click hides the tooltip until the mouse moves to another hit.
         if let Some(tip) = &mut self.tip {
             tip.3 = true;
@@ -2356,7 +2463,16 @@ impl App {
 
     fn on_up(&mut self, x: f32, y: f32) {
         dlog(format!("up ({x:.0},{y:.0}) press={:?}", self.press.map(|(h, _)| (h.module, h.id))));
+        if unsafe { GetCapture() } == self.hwnd && self.rdrag.is_none() {
+            unsafe {
+                let _ = ReleaseCapture();
+            }
+        }
         let Some((hit, _)) = self.press.take() else { return };
+        if std::mem::take(&mut self.press_drag) {
+            self.request_frame();
+            return;
+        }
         if !hit.rect.contains(x, y) {
             return;
         }
@@ -2422,7 +2538,14 @@ impl App {
         self.request_frame();
         let (mx, my) = self.mouse;
         let over_bar = self.tab_bar.inset_xy(-8.0, -6.0).contains(mx, my);
-        if self.settings_open || self.keyboard.is_some() {
+        if self.settings_open {
+            return;
+        }
+        if self.keyboard.is_some() {
+            // Typing: the wheel may scroll a long note, never switch panels.
+            if !over_bar {
+                self.modules[self.tab].scroll(delta);
+            }
             return;
         }
         if !over_bar && self.modules[self.tab].scroll(delta) {
@@ -2700,7 +2823,23 @@ impl App {
                 }
             }
             WM_CHAR => {
-                if let Some(c) = char::from_u32(wp.0 as u32) {
+                let u = wp.0 as u32;
+                if (0xD800..0xDC00).contains(&u) {
+                    self.surrogate = Some(u as u16);
+                    return Some(LRESULT(0));
+                }
+                if (0xDC00..0xE000).contains(&u) {
+                    if let Some(hi) = self.surrogate.take() {
+                        if let Some(Ok(c)) = char::decode_utf16([hi, u as u16]).next() {
+                            if self.on_char(c) {
+                                return Some(LRESULT(0));
+                            }
+                        }
+                    }
+                    return None;
+                }
+                self.surrogate = None;
+                if let Some(c) = char::from_u32(u) {
                     if !c.is_control() && self.on_char(c) {
                         return Some(LRESULT(0));
                     }
@@ -2916,6 +3055,322 @@ pub fn selftest() -> String {
             out += &format!("{:<4} todo saved to disk with due time\n", if ok { "OK" } else { "FAIL" });
             out += &snap(a, "todo list with task");
         }
+        // Text boxes (issue from a friend: "I can't click or arrow inside
+        // what I typed"): caret moves, selection, words, Bangla clusters,
+        // clipboard, undo, clicks and drags, multi-line.
+        {
+            use crate::textedit::{TextEdit, FAKE_CLIPBOARD, SHIFT_OVERRIDE};
+            let so = |v: u8| SHIFT_OVERRIDE.store(v, std::sync::atomic::Ordering::Relaxed);
+            let line = |ok: bool, what: String| format!("{:<4} {what}\n", if ok { "OK" } else { "FAIL" });
+            so(1);
+            let mut te = TextEdit::new();
+            let one = Rect::new(0.0, 0.0, 300.0, 30.0);
+            te.place(7, one, one, 13.0, false);
+            let mut t = String::new();
+            te.focus(7, &t);
+            for c in "Hello world".chars() {
+                te.chr(&mut t, c, 120);
+            }
+            for _ in 0..5 {
+                te.key(&mut t, 0x25, false, 120, false);
+            }
+            te.chr(&mut t, 'X', 120);
+            let mid = t == "Hello Xworld";
+            te.key(&mut t, 0x24, false, 120, false);
+            te.chr(&mut t, 'A', 120);
+            te.key(&mut t, 0x23, false, 120, false);
+            te.chr(&mut t, '!', 120);
+            out += &line(mid && t == "AHello Xworld!", format!("text box: type in the middle with arrows, Home, End ({t:?})"));
+            so(2);
+            for _ in 0..3 {
+                te.key(&mut t, 0x25, false, 120, false);
+            }
+            so(1);
+            te.chr(&mut t, 'Z', 120);
+            out += &line(t == "AHello XworZ", format!("text box: Shift+arrows select, typing replaces the selection ({t:?})"));
+            let mut w = String::from("alpha beta gamma");
+            te.focus(7, &w);
+            te.key(&mut w, 0x25, true, 120, false);
+            let c1 = te.caret;
+            te.key(&mut w, 0x25, true, 120, false);
+            let c2 = te.caret;
+            te.key(&mut w, 0x27, true, 120, false);
+            let c3 = te.caret;
+            te.key(&mut w, 0x2E, false, 120, false);
+            te.key(&mut w, 0x08, true, 120, false);
+            out += &line((c1, c2, c3) == (11, 6, 11) && w == "alpha amma", format!("text box: Ctrl+arrows jump words ({c1},{c2},{c3}), Delete and Ctrl+Backspace ({w:?})"));
+            te.key(&mut w, 0x41, true, 120, false);
+            te.key(&mut w, 0x43, true, 120, false);
+            let copied = FAKE_CLIPBOARD.lock().unwrap().clone() == Some("alpha amma".into());
+            te.key(&mut w, 0x58, true, 120, false);
+            let cut = w.is_empty();
+            te.key(&mut w, 0x56, true, 120, false);
+            let pasted = w == "alpha amma";
+            te.key(&mut w, 0x5A, true, 120, false);
+            let undone = w.is_empty();
+            te.key(&mut w, 0x59, true, 120, false);
+            out += &line(copied && cut && pasted && undone && w == "alpha amma", format!("text box: Ctrl+A, C, X, V, Z, Y ({copied} {cut} {pasted} {undone} {w:?})"));
+            *FAKE_CLIPBOARD.lock().unwrap() = Some("a\r\nb\nc".into());
+            let mut p = String::new();
+            te.focus(7, &p);
+            te.key(&mut p, 0x56, true, 4, false);
+            out += &line(p == "a b ", format!("text box: paste into one line flattens line breaks and keeps the limit ({p:?})"));
+            let bn = "\u{0995}\u{09CD}\u{09B7}\u{09AE}\u{09BE}";
+            let stops = te.debug_stops(7, bn);
+            let mut b = bn.to_string();
+            te.focus(7, &b);
+            te.key(&mut b, 0x24, false, 120, false);
+            te.key(&mut b, 0x27, false, 120, false);
+            let after_conjunct = te.caret;
+            te.key(&mut b, 0x23, false, 120, false);
+            te.key(&mut b, 0x08, false, 120, false);
+            out += &line(stops == vec![0, 9, 15] && after_conjunct == 9 && b == "\u{0995}\u{09CD}\u{09B7}\u{09AE}", format!("text box: Bangla conjuncts are one step for arrows, Backspace fixes just the vowel sign (stops {stops:?})"));
+            let c = String::from("Hello world");
+            te.place(8, one, one, 13.0, false);
+            te.focus(8, &c);
+            let rel_of = |te: &mut TextEdit, i: usize| -> (f32, f32) {
+                let (x, hit, area) = te.debug_x(8, &c, i).unwrap();
+                ((area.x + x - hit.x) / hit.w, 0.5)
+            };
+            let r5 = rel_of(&mut te, 5);
+            te.click(8, &c, r5);
+            let at5 = te.caret == 5 && te.anchor == 5;
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            let r8 = rel_of(&mut te, 8);
+            te.click(8, &c, r8);
+            te.click(8, &c, r8);
+            let word = te.selection() == (6, 11);
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            let r0 = rel_of(&mut te, 0);
+            te.drag(8, &c, r0, r5);
+            let dragged = te.selection() == (0, 5);
+            out += &line(at5 && word && dragged, format!("text box: click puts the caret between letters, double-click picks a word, drag selects ({at5} {word} {dragged})"));
+            let mut m = String::new();
+            let big = Rect::new(0.0, 0.0, 200.0, 60.0);
+            te.place(9, big, big, 12.5, true);
+            te.focus(9, &m);
+            for ch in "line one".chars() {
+                te.chr(&mut m, ch, 1000);
+            }
+            te.key(&mut m, 0x0D, false, 1000, true);
+            for ch in "line two".chars() {
+                te.chr(&mut m, ch, 1000);
+            }
+            te.key(&mut m, 0x26, false, 1000, true);
+            let up = te.caret <= 8;
+            te.key(&mut m, 0x28, false, 1000, true);
+            let down = te.caret >= 9;
+            let long = "word ".repeat(40);
+            let lines = te.debug_lines(9, &long);
+            out += &line(m == "line one\nline two" && up && down && lines > 3, format!("text box: multi-line Enter, Up/Down keep the column, long text wraps ({lines} lines)"));
+            so(0);
+            *FAKE_CLIPBOARD.lock().unwrap() = None;
+        }
+        // To-do: the friend's exact case, editing a task in the middle.
+        if let Some(i) = find(a, "TodoList") {
+            a.tab = i;
+            a.expanded = true;
+            crate::textedit::SHIFT_OVERRIDE.store(1, std::sync::atomic::Ordering::Relaxed);
+            a.call(i, |m, c| {
+                m.action(1, (0.0, 0.0), c);
+                for ch in "Apply (jobs.bwdb.gov.bd) deadline 2-12-26".chars() {
+                    m.chr(ch, c);
+                }
+            });
+            out += &snap(a, "todo editor with a long title");
+            let field = a.hits.iter().find(|h| h.module == i && h.id == 4).map(|h| h.rect);
+            a.call(i, |m, c| {
+                // Click at the very start of the field, type, then End and type.
+                m.action(4, (0.01, 0.5), c);
+                for ch in "Do: ".chars() {
+                    m.chr(ch, c);
+                }
+                m.key(0x23, false, c);
+                m.chr('!', c);
+                m.key(0x0D, false, c);
+            });
+            crate::textedit::SHIFT_OVERRIDE.store(0, std::sync::atomic::Ordering::Relaxed);
+            let saved = crate::store::read("todo.txt").contains("Do: Apply (jobs.bwdb.gov.bd) deadline 2-12-26!");
+            out += &format!("{:<4} to-do: click into a typed task and edit it in the middle (field {:?})\n", if saved && field.is_some() { "OK" } else { "FAIL" }, field.map(|f| (f.w as i32, f.h as i32)));
+        }
+        // Notes panel.
+        if let Some(i) = find(a, "Notes") {
+            use crate::modules::notes;
+            a.tab = i;
+            a.expanded = true;
+            out += &snap(a, "notes empty");
+            a.call(i, |m, c| m.action(notes::A_EDITOR, (0.5, 0.5), c));
+            let kb = a.keyboard == Some(i);
+            a.call(i, |m, c| {
+                for ch in "Shopping".chars() {
+                    m.chr(ch, c);
+                }
+                m.key(0x0D, false, c);
+                for ch in "eggs".chars() {
+                    m.chr(ch, c);
+                }
+            });
+            out += &snap(a, "notes typing");
+            // Click at the start of the first line and type there.
+            let hit = a.hits.iter().find(|h| h.module == i && h.id == notes::A_EDITOR).map(|h| h.rect);
+            if let Some(h) = hit {
+                let rel = ((12.0 + 1.0) / h.w, (8.0 + 6.0) / h.h);
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                a.call(i, |m, c| {
+                    m.action(notes::A_EDITOR, rel, c);
+                    m.chr('>', c);
+                });
+            }
+            a.on_blur();
+            let saved = crate::store::read("notes.txt");
+            out += &format!("{:<4} notes: click to type, Enter for a new line, click to move the caret, saved on leaving ({})\n", if kb && saved.contains(">Shopping\\neggs") { "OK" } else { "FAIL" }, saved.lines().nth(1).unwrap_or(""));
+            a.call(i, |m, c| {
+                m.action(notes::A_NEW, (0.0, 0.0), c);
+                for ch in "temp".chars() {
+                    m.chr(ch, c);
+                }
+            });
+            let two = a.modules[i].debug_state().starts_with("2 notes");
+            a.queue.clear();
+            a.call(i, |m, c| m.action(notes::A_DELETE, (0.0, 0.0), c));
+            let one = a.modules[i].debug_state().starts_with("1 note,");
+            let undo_offered = a.queue.iter().any(|t| t.key == "notes" && !t.actions.is_empty());
+            a.call(i, |m, c| m.action(notes::A_UNDO, (0.0, 0.0), c));
+            let back = a.modules[i].debug_state().starts_with("2 notes");
+            out += &format!("{:<4} notes: new note, delete offers Undo, Undo brings it back\n", if two && one && undo_offered && back { "OK" } else { "FAIL" });
+            a.call(i, |m, c| {
+                m.action(notes::A_EDITOR, (0.5, 0.5), c);
+                for k in 0..40 {
+                    for ch in format!("row {k}").chars() {
+                        m.chr(ch, c);
+                    }
+                    m.key(0x0D, false, c);
+                }
+            });
+            out += &snap(a, "notes long (scrolled to the caret)");
+            let wheel = a.modules[i].scroll(1.0);
+            out += &format!("{:<4} notes: a long note scrolls with the wheel\n", if wheel { "OK" } else { "FAIL" });
+            a.on_blur();
+            a.call(i, |m, c| m.action(notes::A_DEMO, (0.0, 0.0), c));
+            out += &snap(a, "notes demo");
+        }
+        // Mic indicator (a fake microphone: the self-test never reads the real one).
+        if let Some(mi) = find(a, "Mic") {
+            use crate::modules::mic;
+            mic::FAKE.store(2, std::sync::atomic::Ordering::Relaxed);
+            a.queue.clear();
+            a.toast = None;
+            std::thread::sleep(std::time::Duration::from_millis(950));
+            a.call(mi, |md, c| md.tick(c));
+            let icon = a.status_icons().iter().any(|(g, _)| *g == mic::MIC_OFF);
+            a.expanded = false;
+            out += &snap(a, "closed notch, mic muted icon");
+            mic::FAKE.store(1, std::sync::atomic::Ordering::Relaxed);
+            std::thread::sleep(std::time::Duration::from_millis(950));
+            a.call(mi, |md, c| md.tick(c));
+            let back = !a.status_icons().iter().any(|(g, _)| *g == mic::MIC_OFF);
+            out += &format!("{:<4} a muted mic shows its icon beside the notch, and it goes when unmuted ({icon} {back})\n", if icon && back { "OK" } else { "FAIL" });
+            a.queue.clear();
+        }
+        // Focus mode.
+        if let (Some(wi), Some(pi)) = (find(a, "Water Reminder"), find(a, "Pomodoro")) {
+            use crate::modules::{focus, notifs};
+            let q = |v: u8| notifs::QUIET_OVERRIDE.store(v, std::sync::atomic::Ordering::Relaxed);
+            q(2);
+            a.queue.clear();
+            a.toast = None;
+            a.tick();
+            focus::set_manual(true);
+            a.tick();
+            let on = focus::active();
+            a.call(wi, |_, c| c.toast(Toast::new("water", glyph::DROP, col::CYAN, "Time to Drink", "focus test")));
+            a.call(wi, |_, c| c.toast(Toast::new("timer", glyph::TIMER, col::CYAN, "Timer done", "focus test")));
+            let held = !a.queue.iter().any(|t| t.key == "water") && focus::held_count() == 1;
+            let through = a.queue.iter().any(|t| t.key == "timer");
+            a.expanded = false;
+            out += &snap(a, "closed notch, focus mode moon");
+            let lit = a.gfx.bright();
+            a.queue.clear();
+            focus::set_manual(false);
+            a.tick();
+            let summary = a.queue.iter().any(|t| t.key == "focus" && t.title == "Focus over");
+            let released = a.queue.iter().any(|t| t.key == "water");
+            a.queue.clear();
+            a.toast = None;
+            let _ = snap(a, "closed notch, focus mode off");
+            let unlit = a.gfx.bright();
+            out += &format!("{:<4} the Focus moon beside the closed notch draws ({lit} vs {unlit} bright px)\n", if lit > unlit { "OK" } else { "FAIL" });
+            out += &format!("{:<4} Focus mode holds chatty alerts, lets timers through, then shows them with a summary ({on} {held} {through} {summary} {released})\n", if on && held && through && summary && released && !focus::active() { "OK" } else { "FAIL" });
+            q(1);
+            a.tick();
+            let win_on = focus::active();
+            a.settings.extra.insert("focus_windows".into(), "0".into());
+            a.tick();
+            let opted_out = !focus::active();
+            a.settings.extra.remove("focus_windows");
+            q(2);
+            a.tick();
+            out += &format!("{:<4} Focus mode follows Windows focus / Do not disturb, unless switched off\n", if win_on && opted_out && !focus::active() { "OK" } else { "FAIL" });
+            a.call(pi, |m, c| {
+                m.action(10, (0.0, 0.0), c);
+                m.action(1, (0.0, 0.0), c);
+            });
+            a.tick();
+            let pomo_on = focus::active();
+            a.call(pi, |m, c| m.action(2, (0.0, 0.0), c));
+            a.tick();
+            out += &format!("{:<4} Focus mode is on during a Pomodoro focus session and off after\n", if pomo_on && !focus::active() { "OK" } else { "FAIL" });
+            q(0);
+            // The rest of the self-test must not depend on this PC's Do Not
+            // Disturb state.
+            a.settings.extra.insert("focus_windows".into(), "0".into());
+            a.queue.clear();
+            a.toast = None;
+        }
+        // Bluetooth battery (made-up earbuds; the real ones are only read).
+        if let Some(ei) = find(a, "Earbuds") {
+            use crate::modules::earbuds::{self, Dev};
+            let set = |v: Option<Vec<Dev>>| *earbuds::TEST_DEVS.lock().unwrap() = v;
+            let ok = earbuds::address_of("BTHENUM\\{0000111E-0000-1000-8000-00805F9B34FB}_LOCALMFG&005D\\A&2179A568&0&840F2AFEBA23_C00000000").as_deref() == Some("840F2AFEBA23")
+                && earbuds::address_of("BTHLE\\DEV_C34A02E381A9\\A&204EB466&0&C34A02E381A9").as_deref() == Some("C34A02E381A9")
+                && earbuds::address_of_winrt("Bluetooth#Bluetooth00:1a:7d:da:71:13-84:0f:2a:fe:ba:23").as_deref() == Some("840F2AFEBA23");
+            out += &format!("{:<4} Bluetooth addresses match between Windows' device list and its battery property\n", if ok { "OK" } else { "FAIL" });
+            a.queue.clear();
+            a.toast = None;
+            set(Some(vec![Dev { name: "Test Buds".into(), audio: true, battery: 18 }]));
+            a.call(ei, |m, c| m.tick(c));
+            let live = a.modules[ei].live() == Some(4);
+            let low = a.queue.iter().any(|t| t.key == "bt-battery" && t.right == "18%");
+            a.queue.clear();
+            a.expanded = false;
+            out += &snap(a, "closed notch, earbuds battery");
+            set(Some(vec![Dev { name: "Test Buds".into(), audio: true, battery: 9 }]));
+            a.call(ei, |m, c| m.tick(c));
+            let very = a.queue.iter().any(|t| t.key == "bt-battery" && t.sub.contains("very low"));
+            a.queue.clear();
+            a.call(ei, |m, c| m.tick(c));
+            let once = !a.queue.iter().any(|t| t.key == "bt-battery");
+            a.settings.extra.insert("bt_battery_live".into(), "0".into());
+            a.call(ei, |m, c| m.tick(c));
+            let off = a.modules[ei].live().is_none();
+            a.settings.extra.remove("bt_battery_live");
+            set(Some(Vec::new()));
+            a.call(ei, |m, c| m.tick(c));
+            set(None);
+            out += &format!("{:<4} earbuds battery on the closed notch, alerts at 20% and 10% once each, switch turns it off ({live} {low} {very} {once} {off})\n", if live && low && very && once && off { "OK" } else { "FAIL" });
+            let t0 = std::time::Instant::now();
+            let real = earbuds::scan();
+            out += &format!("INFO this PC's connected Bluetooth batteries: {:?} ({} ms)\n", real.iter().map(|d| format!("{} {}%", d.name, d.battery)).collect::<Vec<_>>(), t0.elapsed().as_millis());
+            a.queue.clear();
+        }
+        // Settings > More.
+        a.settings_open = true;
+        a.expanded = true;
+        a.settings_page = 3;
+        out += &snap(a, "settings page More");
+        a.settings_page = 0;
+        a.settings_open = false;
+        a.expanded = false;
         // Water: drink + settings page.
         if let Some(i) = find(a, "Water Reminder") {
             a.tab = i;
@@ -3444,7 +3899,7 @@ pub fn selftest() -> String {
                 }
             }
             a.settings_open = true;
-            for p in 0..3u8 {
+            for p in 0..4u8 {
                 a.settings_page = p;
                 audit(a, &format!("settings{p}"));
             }
@@ -3453,7 +3908,7 @@ pub fn selftest() -> String {
             out += &format!("{:<4} every button, switch, chip and row has a tooltip {:?}\n", if missing.is_empty() { "OK" } else { "FAIL" }, missing);
             // Every Settings page fits its panel.
             a.settings_open = true;
-            for p in 0..3u8 {
+            for p in 0..4u8 {
                 a.settings_page = p;
                 let tgt = a.target();
                 a.cur = tgt;
@@ -3665,7 +4120,7 @@ pub fn selftest() -> String {
             a.leave_at = Some(a.t() - 1.0);
             a.frame();
             out += &format!("{:<4} welcome tour stays open without the mouse\n", if a.mode() == Mode::Expanded && a.onboarding == Some(0) { "OK" } else { "FAIL" });
-            for (k, name) in ["style", "position", "tips", "settings"].iter().enumerate() {
+            for (k, name) in ["style", "position", "tips", "panels", "new", "settings"].iter().enumerate() {
                 a.onboarding = Some(k as u8);
                 out += &snap(a, &format!("welcome tour step {} ({name})", k + 1));
             }
@@ -3684,7 +4139,10 @@ pub fn selftest() -> String {
             let panels = a.hits.iter().filter(|h| h.module == ONBOARD).count() > 0;
             out += &format!("{:<4} tour step 4 introduces AI agents, System monitor, Tools, Clipboard & Shelf\n", if ok && panels { "OK" } else { "FAIL" });
             let ok = ok && click(a, O_NEXT) && a.onboarding == Some(4);
-            let glance = a.hits.iter().filter(|h| h.module == ONBOARD).count() > 0 && a.onboarding == Some(4);
+            let keys = a.hits.iter().filter(|h| h.module == ONBOARD).count() > 0;
+            out += &format!("{:<4} tour step 5 introduces Notes, the mic icon, Focus mode and earbuds battery\n", if ok && keys { "OK" } else { "FAIL" });
+            let ok = ok && click(a, O_NEXT) && a.onboarding == Some(5);
+            let glance = a.hits.iter().filter(|h| h.module == ONBOARD).count() > 0 && a.onboarding == Some(5);
             out += &format!("{:<4} tour shows the mouse-wheel tip and Settings at a glance ({} items)\n", if glance { "OK" } else { "FAIL" }, TOUR_SETTINGS.len());
             let ok = ok && click(a, O_NEXT) && a.onboarding.is_none();
             let saved = crate::store::read("settings.txt").contains("onboarded=1");
@@ -3708,7 +4166,7 @@ pub fn selftest() -> String {
             }
             let card_w = (ONBOARD_SIZE.0 - 8.0 - 10.0 * (TOUR_TIPS.len() as f32 - 1.0)) / TOUR_TIPS.len() as f32 - 20.0;
             let panel_w = (ONBOARD_SIZE.0 - 8.0 - 10.0 * (TOUR_PANELS.len() as f32 - 1.0)) / TOUR_PANELS.len() as f32 - 20.0;
-            for (_, s, sub) in TOUR_PANELS {
+            for (_, s, sub) in TOUR_PANELS.iter().chain(TOUR_KEYS.iter()) {
                 if a.gfx.measure(s, 12.5, Weight::Semi) > panel_w || a.gfx.measure(sub, 11.0, Weight::Regular) > panel_w * 3.6 {
                     tight.push(s);
                 }
@@ -5146,7 +5604,7 @@ pub fn selftest() -> String {
             let ok = a.prev_shown.0 == t0 && a.switch_dir > 0.0 && old_hits == 0 && new_hits > 0 && a.gfx.last_err.is_none();
             out += &format!("{:<4} tab switch slides old content out, new in (old hits {old_hits}, new {new_hits})\n", if ok { "OK" } else { "FAIL" });
             // The highlight pill glides to the new tab instead of jumping.
-            let slot = TAB_H + TAB_GAP;
+            let slot = TAB_W + TAB_GAP;
             let target_off = tabs.iter().position(|&i| i == t1).unwrap_or(0) as f32 * slot;
             a.pill_off = 0.0;
             a.pill_last = a.t() - 0.016;
@@ -5618,11 +6076,18 @@ pub fn render_docs(dir: &std::path::Path) -> String {
             a.tab = m;
             shot(a, dir, "panel_monitor");
         }
+        if let Some(n) = find(a, "Notes") {
+            a.call(n, |x, c| x.action(crate::modules::notes::A_DEMO, (0.0, 0.0), c));
+            a.tab = n;
+            shot(a, dir, "panel_notes");
+        }
         a.open_settings();
         a.settings_page = 0;
         shot(a, dir, "settings_general");
         a.settings_page = 1;
         shot(a, dir, "settings_privacy");
+        a.settings_page = 3;
+        shot(a, dir, "settings_more");
         a.settings_page = 0;
         a.settings_open = false;
         a.start_onboarding();
@@ -5874,7 +6339,7 @@ pub fn render_demo(dir: &std::path::Path) -> String {
         d.a.onboarding = Some(3);
         d.wait(2.4);
         d.sub("and what you can change in Settings");
-        d.a.onboarding = Some(4);
+        d.a.onboarding = Some(5);
         d.wait(2.8);
         d.a.onboarding = None;
         d.wait(0.5);
@@ -6113,6 +6578,10 @@ fn settings_tip(id: u32) -> &'static str {
         90 => "Style, startup and updates",
         91 => "Notifications, mic dots and clipboard",
         92 => "Show or hide panels",
+        93 => "Focus mode and earbuds battery",
+        S_FOCUS_WIN => "Focus mode turns on while Windows focus / Do not disturb is on",
+        S_FOCUS_POMO => "Focus mode turns on during Pomodoro focus sessions",
+        S_BT_LIVE => "Show the battery of connected Bluetooth earbuds on the closed notch",
         S_STARTUP => "Start WindyLand when you sign in to Windows",
         S_VOLUME => "Show a bar when you change the volume",
         S_UPDATE_AUTO => "Look for new versions twice a day",

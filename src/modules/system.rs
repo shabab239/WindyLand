@@ -320,7 +320,12 @@ impl System {
         let events = std::mem::take(&mut self.bt.lock().unwrap().events);
         for (name, connected) in events {
             if connected {
-                ctx.toast(Toast::new("bt", glyph::HEADPHONE, col::BLUE, name, "Connected").secs(3.0));
+                let level = crate::modules::earbuds::battery_of(&name);
+                let mut t = Toast::new("bt", glyph::HEADPHONE, col::BLUE, name, "Connected").secs(3.0);
+                if let Some(b) = level {
+                    t = t.right(format!("{b}%"));
+                }
+                ctx.toast(t);
             } else {
                 ctx.toast(Toast::new("bt", glyph::BLUETOOTH, col::DIM, name, "Disconnected").secs(2.5));
             }

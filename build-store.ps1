@@ -11,7 +11,9 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
-$exe = Join-Path $root 'target\release\windyland.exe'
+$targetDir = Join-Path $root 'target'
+try { $targetDir = (cargo metadata --format-version 1 --no-deps --manifest-path (Join-Path $root 'Cargo.toml') | ConvertFrom-Json).target_directory } catch {}
+$exe = Join-Path $targetDir 'release\windyland.exe'
 if (-not (Test-Path $exe)) { throw "Build first: $exe is missing" }
 
 function Find-Tool($name) {

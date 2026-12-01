@@ -18,7 +18,11 @@ Set-Location $PSScriptRoot
 $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"(.+)"').Matches[0].Groups[1].Value
 Write-Host "WindyLand $version"
 
-$exe = "$PSScriptRoot\target\release\windyland.exe"
+# Cargo may build into a shared folder (build.target-dir in a machine-wide
+# config); ask it where.
+$targetDir = "$PSScriptRoot\target"
+try { $targetDir = (cargo metadata --format-version 1 --no-deps | ConvertFrom-Json).target_directory } catch {}
+$exe = Join-Path $targetDir 'release\windyland.exe'
 if (-not $InstallerOnly) {
 cargo build --release
 if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
@@ -136,6 +140,6 @@ $iscc = @(
 if (-not $iscc) { throw "Inno Setup 6 (ISCC.exe) not found. Install it or set `$env:ISCC." }
 
 New-Item -ItemType Directory $OutDir -Force | Out-Null
-& $iscc "/DAppVersion=$version" "/DOutDir=$OutDir" "$PSScriptRoot\installer\windyland.iss"
+& $iscc "/DAppVersion=$version" "/DOutDir=$OutDir" "/DExeDir=$(Split-Path $exe)" "$PSScriptRoot\installer\windyland.iss"
 if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
 Write-Host "Installer: $OutDir\WindyLandSetup-$version.exe"

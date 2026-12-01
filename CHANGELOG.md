@@ -9,6 +9,34 @@
   uninstall go through the Store, AppData is per-package, and the Hermes hook
   is GitHub-only (Claude Code and Codex hooks work).
 
+## 0.1.24
+
+- Fix: text boxes now edit like normal ones. Click anywhere in what you
+  typed to put the caret there, drag or Shift+click to select, double-click
+  a word, use the arrow keys, Home and End (Ctrl jumps by word), Delete,
+  Ctrl+A / C / X / V and Ctrl+Z / Ctrl+Y. Long text scrolls so the caret
+  stays in view. This covers the to-do title, clipboard search and
+  snippets, the calculator, QR text, converter and prayer location. Bangla
+  conjuncts move as one letter, and Backspace removes just a vowel sign.
+- Notes panel: a few quick notes that save by themselves, with lines,
+  scrolling, Copy, and Delete with Undo.
+- Mic muted icon: while your microphone is muted (from the taskbar,
+  Windows' settings, an app or a headset button), a red mic icon sits
+  beside the notch.
+- Focus mode: water reminders, Bluetooth and network alerts, copy previews,
+  update offers and Windows notifications wait until it ends, then one
+  summary shows. Timers, the Pomodoro, to-do reminders, prayer bells, low
+  battery and agent alerts still come through. It turns on with the Focus
+  chip in the Pomodoro panel, during Pomodoro focus sessions and
+  while Windows focus / Do not disturb is on (both switchable in Settings >
+  More). A small moon beside the notch shows it.
+- Bluetooth battery: connected earbuds or a headset show their battery on
+  the closed notch, and any connected Bluetooth device (earbuds, mouse,
+  keyboard) alerts at 20% and again at 10%. The "Connected" alert shows the
+  level too.
+- Settings has a fourth page, **More**, for Focus mode and the earbuds
+  battery. The welcome tour has a step for the new things.
+
 ## 0.1.23
 
 - Music visualizer (#8): under the player, bars move with the music in the

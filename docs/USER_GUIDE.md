@@ -8,6 +8,11 @@
 - [Timer and stopwatch](#timer-and-stopwatch)
 - [Pomodoro](#pomodoro)
 - [To-do with reminders](#to-do-with-reminders)
+- [Notes](#notes)
+- [Typing in WindyLand](#typing-in-windyland)
+- [Mic muted icon](#mic-muted-icon)
+- [Focus mode](#focus-mode)
+- [Bluetooth battery](#bluetooth-battery)
 - [Water reminder](#water-reminder)
 - [Prayer times](#prayer-times)
 - [Tools](#tools)
@@ -106,6 +111,7 @@ WindyLand remembers your last duration.
 - 25 minutes of focus, then a 5 minute break. Every fourth break is 15 minutes.
 - **Start / Pause**, **Reset** and **Skip** control the current phase.
 - At the end of each phase it chimes and offers **Start** for the next one, or **Later**.
+- The **Focus mode** chip holds chatty alerts until you turn it off; focus sessions turn it on by themselves (see [Focus mode](#focus-mode)).
 - The dots show your progress through the cycle of four.
 
 ## To-do with reminders
@@ -119,7 +125,42 @@ WindyLand remembers your last duration.
 
 <img src="images/todo-editor.png" alt="Add a task">
 
-**Setting a time:** tap **+15m**, **+30m**, **+1h** or **+2h** (they add up), then fine-tune with **-** and **+**. **No time** means no reminder. Press **Enter** to save or **Esc** to cancel. You can paste with **Ctrl+V**.
+**Setting a time:** tap **+15m**, **+30m**, **+1h** or **+2h** (they add up), then fine-tune with **-** and **+**. **No time** means no reminder. Press **Enter** to save or **Esc** to cancel. Click anywhere in the title to fix a word in the middle (see [Typing in WindyLand](#typing-in-windyland)).
+
+## Notes
+
+<img src="images/notes.png" alt="Notes">
+
+- Click the note and type. **Enter** starts a new line; it saves by itself a second after you stop (and when you leave it).
+- The chips along the top are your notes (up to 8), named after their first line. **+** starts a new one, the copy button copies the open note, the bin deletes it (with **Undo** for a few seconds).
+- Long notes scroll with the mouse wheel. **Esc** stops typing.
+- Notes are kept in `notes.txt` in your data folder.
+
+## Typing in WindyLand
+
+Every text box (to-do title, notes, clipboard search and snippets, calculator, QR text, converter, prayer location) works like a normal one:
+
+- **Click** anywhere in the text to put the caret there; **drag** or **Shift+click** to select; **double-click** selects a word, a triple-click the whole line.
+- **Left / Right** move by a letter, **Ctrl** by a word; **Home / End** jump to the start or end (of the line, in a note); **Up / Down** move between lines in a note. Hold **Shift** to select.
+- **Backspace / Delete** (Ctrl for a whole word), **Ctrl+A** select all, **Ctrl+C / X / V** copy, cut, paste, **Ctrl+Z / Ctrl+Y** undo and redo.
+- Bangla works too: a conjunct moves as one letter, and Backspace removes just the last vowel sign so you can fix it without retyping the consonant.
+
+## Mic muted icon
+
+- While your microphone is muted, a small red mic icon sits beside the notch (and by the clock when the panel is open). It follows the mute from the taskbar, Windows' sound settings, an app or a headset button.
+
+## Focus mode
+
+- While Focus mode is on, the chatty alerts wait: water reminders, Bluetooth connects, network changes, copy previews, update offers and Windows notifications. When it ends, one **Focus over** alert says how many waited, and the newest of each kind shows.
+- Timers, the Pomodoro, to-do reminders, prayer bells, low battery, the mic and AI agents still come through.
+- Turn it on with the **Focus mode** chip in the Pomodoro panel. It also turns on by itself during Pomodoro focus sessions and while Windows focus / Do not disturb is on; switch either off in Settings > **More**.
+- A small purple moon beside the notch shows it is on.
+
+## Bluetooth battery
+
+- When earbuds or a headset that report their battery are connected, the closed notch shows a headphone icon and the battery level. Turn it off in Settings > **More** (Earbuds battery on notch).
+- Any connected Bluetooth device that reports its battery (earbuds, mouse, keyboard) alerts at 20% and again at 10%.
+- The level comes from Windows itself (the same number as in Settings > Bluetooth & devices), so devices that don't report a battery to Windows don't show one.
 
 ## Water reminder
 
@@ -272,7 +313,9 @@ Pick one in **Settings > Mascot**: Eyes, Cat, Ghost, Robot, Sparky (an electric 
 
 <img src="images/settings-privacy.png" alt="Privacy and alerts">
 
-Open Settings with the **gear** at the end of the tab bar, a plain **right-click** on the notch, or a **left-click** on the tray icon. The notch opens into a large settings panel. Style, position, mascot and sound are on the left; the right side has three pages, **General**, **Privacy** and **Panels**:
+<img src="images/settings-more.png" alt="More settings">
+
+Open Settings with the **gear** at the end of the tab bar, a plain **right-click** on the notch, or a **left-click** on the tray icon. The notch opens into a large settings panel. Style, position, mascot and sound are on the left; the right side has four pages, **General**, **Privacy**, **Panels** and **More**:
 
 | Item | What it does |
 |---|---|
@@ -293,10 +336,12 @@ Open Settings with the **gear** at the end of the tab bar, a plain **right-click
 | Clipboard history | Record on/off, and Text, Text + files or Everything |
 | Show what I copy | A small preview of each copy (off by default) |
 | **Panels** page | Show or hide each panel. A hidden panel is off: no tab and no reminders. One always stays |
+| **More** page: Focus mode | Follow Windows focus, and turn on during Pomodoro focus sessions |
+| Earbuds battery on notch | Battery of connected earbuds on the closed notch |
 
 Right-clicking the tray icon shows a short menu: Settings, Welcome tour, Check for updates, About and Exit. Resting the mouse on any icon button shows what it does.
 
-Everything is stored as plain text in `%APPDATA%\WindyLand` (`settings.txt`, `todo.txt`, `water.txt`, `prayer.txt`, `tools.txt`, `shelf.txt`, `clipboard.txt`). Uninstalling from **Settings > Apps** asks whether to delete it too.
+Everything is stored as plain text in `%APPDATA%\WindyLand` (`settings.txt`, `todo.txt`, `notes.txt`, `water.txt`, `prayer.txt`, `tools.txt`, `shelf.txt`, `clipboard.txt`). Uninstalling from **Settings > Apps** asks whether to delete it too.
 
 The Microsoft Store version keeps its own copy of this folder inside its package (it starts from your GitHub version's settings if you had them); **Open data folder** in Settings opens it, and uninstalling the Store app removes it.
 

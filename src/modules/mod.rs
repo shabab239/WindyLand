@@ -16,6 +16,10 @@ use crate::ui::Ui;
 
 pub mod agents;
 pub mod clipboard;
+pub mod earbuds;
+pub mod focus;
+pub mod mic;
+pub mod notes;
 pub mod example;
 pub mod monitor;
 pub mod music;
@@ -49,6 +53,7 @@ pub fn all(hwnd: HWND) -> Vec<Box<dyn Module>> {
         Box::new(timer::Timer::new()),
         Box::new(water::Water::load()),
         Box::new(todo::Todo::load()),
+        Box::new(notes::Notes::load()),
         Box::new(shelf::Shelf::load()),
         Box::new(clipboard::Clipboard::new(hwnd)),
         Box::new(prayer::Prayer::load()),
@@ -57,6 +62,9 @@ pub fn all(hwnd: HWND) -> Vec<Box<dyn Module>> {
         Box::new(monitor::Monitor::new()),
         Box::new(system::System::new(hwnd)),
         Box::new(privacy::Privacy::new()),
+        Box::new(mic::Mic::new()),
+        Box::new(earbuds::Earbuds::new(hwnd)),
+        Box::new(focus::Focus::new()),
         Box::new(notifs::Notifs::new(hwnd)),
         Box::new(update::Updater::new(hwnd)),
         // Box::new(example::Example::default()),
@@ -203,6 +211,11 @@ pub trait Module {
     fn badge(&self) -> usize {
         0
     }
+    /// Small round icons beside the closed notch while a state lasts (e.g.
+    /// the microphone is muted, Focus mode is on): (glyph, colour).
+    fn status_icons(&self) -> Vec<(&'static str, Color)> {
+        Vec::new()
+    }
     /// Called once a second, and right after background threads wake the app.
     fn tick(&mut self, ctx: &mut Ctx) {}
     /// Draw the expanded panel into `r`.
@@ -251,6 +264,13 @@ pub trait Module {
     }
     /// Files dropped onto the notch. Return true if this module took them.
     fn drop_files(&mut self, paths: Vec<String>, ctx: &mut Ctx) -> bool {
+        false
+    }
+    /// The mouse moved while pressed on hit `id` (e.g. selecting text):
+    /// `from` is where the press started, `to` where the mouse is now, both
+    /// relative to the hit rect (may be outside 0..1). Return true if used;
+    /// the click on release is then skipped.
+    fn drag(&mut self, id: u32, from: Rel, to: Rel) -> bool {
         false
     }
     /// The user is dragging the hit `id` out of the notch: return paths to drag.

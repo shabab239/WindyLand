@@ -31,7 +31,17 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-EXE = ROOT / "target" / "release" / "windyland.exe"
+def _target_dir():
+    """Cargo may build into a shared folder (build.target-dir); ask it."""
+    try:
+        import json
+        out = subprocess.run(["cargo", "metadata", "--format-version", "1", "--no-deps"], cwd=ROOT, capture_output=True, text=True, timeout=120).stdout
+        return Path(json.loads(out)["target_directory"])
+    except Exception:
+        return ROOT / "target"
+
+
+EXE = _target_dir() / "release" / "windyland.exe"
 IMAGES = ROOT / "docs" / "images"
 WORK = Path(tempfile.gettempdir()) / "windyland-media"
 FONTS = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"

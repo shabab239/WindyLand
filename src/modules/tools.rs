@@ -24,6 +24,7 @@ use crate::gfx::*;
 use crate::modules::clipboard::{self, Content};
 use crate::modules::{Ctx, Module, Rel};
 use crate::store;
+use crate::textedit::{Key, TextEdit};
 use crate::time::unix_now;
 use crate::ui::Ui;
 
@@ -1025,6 +1026,8 @@ pub struct Tools {
     tz_base: Option<usize>,
     tz_offset: i64,
     focus: Focus,
+    /// Caret and selection of the focused field.
+    te: TextEdit,
 }
 
 impl Tools {
@@ -1062,6 +1065,7 @@ impl Tools {
             tz_base: kv.get("tz_base").and_then(|v| v.parse().ok()).filter(|c| *c < CITIES.len()),
             tz_offset: 0,
             focus: Focus::None,
+            te: TextEdit::new(),
         }
     }
 
@@ -1134,29 +1138,41 @@ impl Tools {
     }
 
     fn set_focus(&mut self, f: Focus, ctx: &mut Ctx) {
+        if f != self.focus {
+            match f {
+                Focus::Calc => self.te.focus(A_CALC_FIELD, &self.calc.clone()),
+                Focus::Qr => self.te.focus(A_QR_FIELD, &self.qr_text.clone()),
+                Focus::Value => self.te.focus(A_VALUE, &self.value.clone()),
+                Focus::None => {}
+            }
+        }
         self.focus = f;
         ctx.want_keyboard(f != Focus::None);
     }
 
+    /// The focused field's text and its hit id.
+    fn focused_text(&self) -> Option<(String, u32)> {
+        match self.focus {
+            Focus::Calc => Some((self.calc.clone(), A_CALC_FIELD)),
+            Focus::Qr => Some((self.qr_text.clone(), A_QR_FIELD)),
+            Focus::Value => Some((self.value.clone(), A_VALUE)),
+            Focus::None => None,
+        }
+    }
+
     // ------------------------------------------------------------ drawing
 
-    fn field(ui: &mut Ui, r: Rect, text: &str, placeholder: &str, focused: bool, id: u32, size: f32) {
+    #[allow(clippy::too_many_arguments)]
+    fn field(te: &mut TextEdit, ui: &mut Ui, r: Rect, text: &str, placeholder: &str, focused: bool, id: u32, size: f32) {
         ui.fill_rr(r, 8.0, col::TEXT.with_a(0.08));
         if focused {
             ui.stroke_rr(r, 8.0, ACCENT.with_a(0.7), 1.0);
         }
-        ui.hit(r, id);
         let tr = r.inset_xy(10.0, 0.0);
         if text.is_empty() && !focused {
             ui.text(placeholder, tr, 12.0, col::FAINT, Weight::Regular, Align::Left);
         }
-        let tw = ui.measure(text, size, Weight::Regular);
-        let align = if tw > tr.w - 6.0 { Align::Right } else { Align::Left };
-        ui.text(text, Rect::new(tr.x, tr.y, tr.w - 4.0, tr.h), size, col::TEXT, Weight::Regular, align);
-        if focused && (ui.t * 1.8) as i64 % 2 == 0 {
-            let cx = if align == Align::Right { tr.r() - 4.0 } else { tr.x + tw + 1.0 };
-            ui.line(cx, tr.cy() - size * 0.6, cx, tr.cy() + size * 0.6, ACCENT, 1.5);
-        }
+        te.draw(ui, text, r, tr, size, col::TEXT, ACCENT, id, focused, false);
     }
 
     fn draw_color(&mut self, ui: &mut Ui, mut r: Rect) {
@@ -1222,7 +1238,7 @@ impl Tools {
         let mut hist = r.cut_right(168.0, 16.0);
         let focused = self.focus == Focus::Calc;
         let calc = self.calc.clone();
-        Self::field(ui, r.cut_top(34.0, 10.0), &calc, "Type a sum, e.g. 1250*15%", focused, A_CALC_FIELD, 15.0);
+        Self::field(&mut self.te, ui, r.cut_top(34.0, 10.0), &calc, "Type a sum, e.g. 1250*15%", focused, A_CALC_FIELD, 15.0);
         let mut row = r.cut_top(36.0, 4.0);
         match self.calc_result() {
             Ok(v) => {
@@ -1310,7 +1326,7 @@ impl Tools {
         let mut preview = r.cut_top(60.0, 6.0);
         if self.focus == Focus::Qr {
             let t = self.qr_text.clone();
-            Self::field(ui, preview.cut_top(30.0, 0.0), &t, "Type a link or text", true, A_QR_FIELD, 12.5);
+            Self::field(&mut self.te, ui, preview.cut_top(30.0, 0.0), &t, "Type a link or text", true, A_QR_FIELD, 12.5);
         } else {
             ui.fill_rr(preview, 8.0, col::TEXT.with_a(0.05));
             let shown: String = self.qr_text.chars().take(160).collect();
@@ -1340,7 +1356,7 @@ impl Tools {
         let focused = self.focus == Focus::Value;
 
         let mut row = r.cut_top(28.0, 6.0);
-        Self::field(ui, row.cut_left(118.0, 8.0), &value, "Number", focused, A_VALUE, 13.0);
+        Self::field(&mut self.te, ui, row.cut_left(118.0, 8.0), &value, "Number", focused, A_VALUE, 13.0);
         let cells = unit_cells(ui, row, units);
         for (i, cell) in cells.iter().enumerate() {
             ui.chip(*cell, units[i].label, A_FROM + i as u32, i == from, ACCENT);
@@ -1626,7 +1642,11 @@ impl Module for Tools {
                     self.color = Some(c);
                 }
             }
-            A_CALC_FIELD => self.set_focus(Focus::Calc, ctx),
+            A_CALC_FIELD => {
+                self.set_focus(Focus::Calc, ctx);
+                let t = self.calc.clone();
+                self.te.click(A_CALC_FIELD, &t, _rel);
+            }
             A_CALC_COPY => {
                 if let Ok(v) = self.calc_result() {
                     self.copy(A_CALC_COPY, fmt_num(v).replace(',', ""));
@@ -1648,6 +1668,10 @@ impl Module for Tools {
                 }
                 self.qr_typed = true;
                 self.set_focus(Focus::Qr, ctx);
+                if id == A_QR_FIELD {
+                    let t = self.qr_text.clone();
+                    self.te.click(A_QR_FIELD, &t, _rel);
+                }
             }
             A_QR_COPY => {
                 if let Some(code) = self.qr_code().cloned() {
@@ -1680,7 +1704,11 @@ impl Module for Tools {
                     self.save();
                 }
             }
-            A_VALUE => self.set_focus(Focus::Value, ctx),
+            A_VALUE => {
+                self.set_focus(Focus::Value, ctx);
+                let t = self.value.clone();
+                self.te.click(A_VALUE, &t, _rel);
+            }
             A_CONV_COPY => {
                 if let (Some(v), true) = (self.value_num(), self.cat < ZONES) {
                     let (a, b) = self.units[self.cat];
@@ -1748,22 +1776,20 @@ impl Module for Tools {
                     self.set_focus(Focus::None, ctx);
                 }
             }
-            0x08 => {
-                text.pop();
-            }
-            // Ctrl+V pastes, Ctrl+C copies the answer.
-            0x56 if ctrl => {
-                if let Some(t) = crate::modules::todo::clipboard_text() {
-                    let t: String = t.chars().filter(|c| !c.is_control()).take(2000).collect();
-                    text.push_str(&t);
-                }
-            }
-            0x43 if ctrl && self.focus == Focus::Calc => {
+            // Ctrl+C with nothing selected copies the answer.
+            0x43 if ctrl && self.focus == Focus::Calc && self.te.selection().0 == self.te.selection().1 => {
                 if let Ok(v) = eval(&self.calc) {
                     self.copy(A_CALC_COPY, fmt_num(v).replace(',', ""));
                 }
             }
-            _ => return false,
+            _ => {
+                let max = match self.focus {
+                    Focus::Calc => 200,
+                    Focus::Qr => 2000,
+                    _ => 40,
+                };
+                return self.te.key(text, vk, ctrl, max, false) != Key::Ignored;
+            }
         }
         true
     }
@@ -1775,11 +1801,21 @@ impl Module for Tools {
             Focus::Value => (&mut self.value, 40),
             Focus::None => return false,
         };
-        if c.is_control() || text.chars().count() >= max {
+        if c.is_control() {
             return false;
         }
-        text.push(c);
+        self.te.chr(text, c, max);
         true
+    }
+
+    fn drag(&mut self, id: u32, from: Rel, to: Rel) -> bool {
+        match self.focused_text() {
+            Some((t, fid)) if fid == id => {
+                self.te.drag(id, &t, from, to);
+                true
+            }
+            _ => false,
+        }
     }
 
     fn blur(&mut self) {

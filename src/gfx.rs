@@ -743,6 +743,12 @@ impl Gfx {
         }
     }
 
+    /// Draw a ready DirectWrite layout with its top-left at (x, y).
+    pub fn draw_layout(&mut self, l: &IDWriteTextLayout, x: f32, y: f32, c: Color) {
+        self.set(c);
+        unsafe { self.rt.DrawTextLayout(pt(x, y), l, &self.brush, D2D1_DRAW_TEXT_OPTIONS_NONE) }
+    }
+
     pub fn measure(&mut self, s: &str, size: f32, weight: Weight) -> f32 {
         let Some(f) = self.format(size, weight, Align::Left, Family::Text, false) else {
             return 0.0;

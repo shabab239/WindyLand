@@ -27,6 +27,8 @@ open, move away to close. Free and open source.
 | **Tools**: color picker, calculator, QR codes, unit and time-zone converter | **Prayer times** worked out on your PC, with reminders |
 | <img src="docs/images/agents.png" alt="AI agents"> | <img src="docs/images/monitor.png" alt="System monitor"> |
 | **AI agents**: Hermes, Claude Code and Codex working, waiting for you, done | **System monitor**: CPU, memory, network, also on the closed notch |
+| <img src="docs/images/notes.png" alt="Notes"> | <img src="docs/images/settings-more.png" alt="Focus mode and earbuds battery"> |
+| **Notes** that save by themselves | **Focus mode, mic muted icon, earbuds battery on the notch** |
 
 <img src="docs/images/styles.png" alt="Notch styles">
 

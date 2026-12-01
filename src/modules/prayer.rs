@@ -17,7 +17,8 @@ use std::collections::BTreeMap;
 use crate::gfx::*;
 use crate::modules::{Ctx, Module, Rel, Toast};
 use crate::store;
-use crate::time::{unix_now, Now};
+use crate::textedit::{Key, TextEdit};
+use crate::time::Now;
 use crate::ui::Ui;
 
 pub const ACCENT: Color = hex(0x63E6BE);
@@ -65,6 +66,7 @@ const A_DONE: u32 = 2;
 const A_PAGE: u32 = 3; // + sub-page
 const A_CITY: u32 = 10; // + index
 const A_CUSTOM: u32 = 40;
+const A_FIELD: u32 = 41;
 const A_METHOD: u32 = 50; // + index
 const A_ASR: u32 = 60; // + 0 Shafi, 1 Hanafi
 const A_BEFORE: u32 = 70; // + index
@@ -235,6 +237,7 @@ pub struct Prayer {
     page: Page,
     /// Custom location text being typed ("23.81, 90.41").
     editing: Option<String>,
+    te: TextEdit,
     /// Reminders already given today: (day, key).
     fired: Vec<(String, String)>,
     /// Today's times (cached per day + settings).
@@ -263,6 +266,7 @@ impl Prayer {
             live_on: kv.get("live").map_or(false, |v| v == "1"),
             page: Page::Main,
             editing: None,
+            te: TextEdit::new(),
             fired: Vec::new(),
             cache: None,
         };
@@ -415,8 +419,9 @@ impl Prayer {
                 ui.button_accent(row.cut_right(64.0, 0.0), "Save", A_CUSTOM, ACCENT);
                 let field = row.cut_left(row.w - 8.0, 0.0);
                 ui.fill_rr(field, 6.0, col::BTN);
-                let caret = if (unix_now() * 2.0) as i64 % 2 == 0 { "|" } else { " " };
-                ui.text(&format!("{text}{caret}"), field.inset_xy(8.0, 0.0), 12.0, col::TEXT, Weight::Regular, Align::Left);
+                ui.stroke_rr(field, 6.0, ACCENT.with_a(0.6), 1.0);
+                let text = text.clone();
+                self.te.draw(ui, &text, field, field.inset_xy(8.0, 0.0), 12.0, col::TEXT, ACCENT, A_FIELD, true, false);
             }
             None => {
                 ui.chip(row.cut_right(124.0, 0.0), "Custom location", A_CUSTOM, self.city.is_none(), ACCENT);
@@ -476,6 +481,7 @@ impl Module for Prayer {
             i if (A_PAGE..A_PAGE + 5).contains(&i) => "Switch settings page",
             i if (A_CITY..A_CITY + 30).contains(&i) => "Use this city's times",
             A_CUSTOM => "Use your own latitude and longitude",
+            A_FIELD => "Type latitude, longitude (e.g. 23.81, 90.41)",
             i if (A_METHOD..A_METHOD + 10).contains(&i) => "Calculation method (ask your local mosque)",
             A_ASR => "Shafi, Maliki and Hanbali Asr time",
             i if i == A_ASR + 1 => "Hanafi Asr time (later)",
@@ -546,7 +552,7 @@ impl Module for Prayer {
     }
 
     fn action(&mut self, id: u32, _rel: Rel, ctx: &mut Ctx) {
-        if self.editing.is_some() && id != A_CUSTOM {
+        if self.editing.is_some() && id != A_CUSTOM && id != A_FIELD {
             self.editing = None;
             ctx.want_keyboard(false);
         }
@@ -579,12 +585,21 @@ impl Module for Prayer {
                 self.lon = CITIES[c].2;
                 self.save();
             }
+            A_FIELD => {
+                if let Some(t) = self.editing.clone() {
+                    self.te.click(A_FIELD, &t, _rel);
+                    ctx.want_keyboard(true);
+                }
+            }
             A_CUSTOM => {
                 if self.editing.is_some() {
                     self.commit_custom();
                     ctx.want_keyboard(false);
                 } else {
-                    self.editing = Some(format!("{:.4}, {:.4}", self.lat, self.lon));
+                    let t = format!("{:.4}, {:.4}", self.lat, self.lon);
+                    self.te.focus(A_FIELD, &t);
+                    self.te.select_all(&t);
+                    self.editing = Some(t);
                     ctx.want_keyboard(true);
                 }
             }
@@ -634,21 +649,29 @@ impl Module for Prayer {
                 self.editing = None;
                 ctx.want_keyboard(false);
             }
-            0x08 => {
-                text.pop();
-            }
-            _ => return false,
+            _ => return self.te.key(text, vk, _ctrl, 32, false) != Key::Ignored,
         }
         true
     }
 
     fn chr(&mut self, c: char, _ctx: &mut Ctx) -> bool {
         let Some(text) = &mut self.editing else { return false };
-        if (c.is_ascii_digit() || matches!(c, '.' | ',' | '-' | ' ')) && text.len() < 32 {
-            text.push(c);
+        if c.is_ascii_digit() || matches!(c, '.' | ',' | '-' | ' ') {
+            self.te.chr(text, c, 32);
             return true;
         }
         false
+    }
+
+    fn drag(&mut self, id: u32, from: Rel, to: Rel) -> bool {
+        match (&self.editing, id) {
+            (Some(t), A_FIELD) => {
+                let t = t.clone();
+                self.te.drag(A_FIELD, &t, from, to);
+                true
+            }
+            _ => false,
+        }
     }
 
     fn blur(&mut self) {
@@ -659,7 +682,7 @@ impl Module for Prayer {
         if !self.live_on {
             return None;
         }
-        let mut me = Prayer { cache: self.cache.clone(), fired: Vec::new(), editing: None, page: Page::Main, ..*self };
+        let mut me = Prayer { cache: self.cache.clone(), fired: Vec::new(), editing: None, te: TextEdit::new(), page: Page::Main, ..*self };
         let (_, next, left) = me.status();
         (next != 1 && left <= 15.0).then_some(55)
     }
@@ -683,7 +706,7 @@ impl Module for Prayer {
     }
 
     fn debug_state(&self) -> String {
-        let mut me = Prayer { cache: self.cache.clone(), fired: Vec::new(), editing: None, page: Page::Main, ..*self };
+        let mut me = Prayer { cache: self.cache.clone(), fired: Vec::new(), editing: None, te: TextEdit::new(), page: Page::Main, ..*self };
         let t = me.today();
         format!("{} ({:.4}, {:.4}) {} {} tz {:+} : {}", me.place(), self.lat, self.lon, METHODS[self.method].1, if self.hanafi { "Hanafi" } else { "Shafi" }, local_tz(), t.iter().map(|h| hhmm24(*h)).collect::<Vec<_>>().join(" "))
     }

@@ -24,6 +24,7 @@ mod sound;
 mod msstore;
 mod store;
 mod taskbar;
+mod textedit;
 mod time;
 mod tray;
 mod ui;
