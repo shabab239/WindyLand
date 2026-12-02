@@ -1,11 +1,13 @@
 //! Taskbar mascot: the mascot can also live in the empty
 //! corner of the Windows taskbar, where Windows puts the Widgets weather.
 //!
-//! It is its own small layered, topmost window laid over the taskbar (the
-//! taskbar itself takes no child windows on Windows 11). Clicking the
-//! taskbar raises it above us, so a foreground-change hook and a slow timer
-//! put the mascot back on top. Transparent pixels are click-through, so
-//! only the mascot itself takes the mouse.
+//! It is a small layered window OWNED by the taskbar. Windows keeps an
+//! owned window right above its owner and moves it along with it, so the
+//! mascot behaves like part of the taskbar: clicking the taskbar never
+//! covers it, and when a full-screen video or game covers the taskbar it
+//! covers the mascot too. (It used to be a plain always-on-top window,
+//! which floated over full-screen video.) Transparent pixels are
+//! click-through, so only the mascot itself takes the mouse.
 //!
 //! Where it sits:
 //! - Taskbar icons centred (Windows 11 default): the left corner, or just
@@ -52,6 +54,9 @@ pub struct Pet {
     pub hover_since: f64,
     pub shown: bool,
     hook: HWINEVENTHOOK,
+    /// The taskbar that owns this window. Null only if owning failed; then
+    /// it is the old always-on-top overlay.
+    owner: HWND,
 }
 
 /// Bounds of the Widgets (weather) button, found by a background thread
@@ -182,25 +187,47 @@ impl Pet {
                 };
                 RegisterClassExW(&wc);
             });
-            let hwnd = CreateWindowExW(
-                WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-                w!("WindyLandTaskbarPet"),
-                w!("WindyLand mascot"),
-                WS_POPUP,
-                0,
-                0,
-                10,
-                10,
-                None,
-                None,
-                hinst,
-                None,
-            )
-            .ok()?;
+            // No taskbar right now (Explorer restarting): try again later.
+            let tb = FindWindowW(w!("Shell_TrayWnd"), None).ok().filter(|h| !h.0.is_null())?;
+            let make = |owner: HWND| {
+                // In the always-on-top band only while the taskbar is.
+                let top = owner.0.is_null() || GetWindowLongPtrW(owner, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0;
+                CreateWindowExW(
+                    WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | if top { WS_EX_TOPMOST } else { WINDOW_EX_STYLE(0) },
+                    w!("WindyLandTaskbarPet"),
+                    w!("WindyLand mascot"),
+                    WS_POPUP,
+                    0,
+                    0,
+                    10,
+                    10,
+                    owner,
+                    None,
+                    hinst,
+                    None,
+                )
+            };
+            let (hwnd, owner) = match make(tb) {
+                Ok(h) => (h, tb),
+                Err(_) => (make(HWND::default()).ok()?, HWND::default()),
+            };
             let gfx = Gfx::new(10, 10).ok()?;
             let hook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_foreground), 0, 0, WINEVENT_OUTOFCONTEXT);
             SetTimer(hwnd, TIMER_PLACE, 500, None);
-            Some(Pet { hwnd, gfx, place: None, hover: false, hover_since: 0.0, shown: false, hook })
+            Some(Pet { hwnd, gfx, place: None, hover: false, hover_since: 0.0, shown: false, hook, owner })
+        }
+    }
+
+    /// False once Explorer restarted and destroyed the taskbar (and with
+    /// it this window).
+    pub fn alive(&self) -> bool {
+        unsafe { IsWindow(self.hwnd).as_bool() }
+    }
+
+    /// Let go of a window that is already gone.
+    pub fn forget(self) {
+        unsafe {
+            let _ = UnhookWinEvent(self.hook);
         }
     }
 
@@ -213,14 +240,19 @@ impl Pet {
         }
     }
 
-    /// Show at `place` (or hide when None); keep it above the taskbar.
+    /// Show at `place` (or hide when None). Owned by the taskbar, Windows
+    /// keeps it just above the taskbar by itself.
     pub fn set_place(&mut self, place: Option<Place>) {
         unsafe {
             match place {
                 Some(p) => {
                     if self.place != Some(p) || !self.shown {
                         let _ = self.gfx.resize(p.w, p.h);
-                        let _ = SetWindowPos(self.hwnd, HWND_TOPMOST, p.x, p.y, p.w, p.h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                        if self.owner.0.is_null() {
+                            let _ = SetWindowPos(self.hwnd, HWND_TOPMOST, p.x, p.y, p.w, p.h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                        } else {
+                            let _ = SetWindowPos(self.hwnd, None, p.x, p.y, p.w, p.h, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOZORDER | SWP_NOOWNERZORDER);
+                        }
                         SetTimer(self.hwnd, TIMER_FRAME, 40, None);
                     }
                     self.shown = true;
@@ -238,8 +270,9 @@ impl Pet {
         self.place = place;
     }
 
+    /// Only the fallback overlay needs putting back on top.
     pub fn raise(&self) {
-        if self.shown {
+        if self.shown && self.owner.0.is_null() {
             unsafe {
                 let _ = SetWindowPos(self.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER);
             }

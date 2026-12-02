@@ -660,6 +660,16 @@ impl App {
     /// it while a full-screen app runs.
     pub fn sync_pet(&mut self) {
         let want = self.pet_wanted();
+        // Explorer restarted: the taskbar took the mascot's window with it.
+        if self.pet.as_ref().map_or(false, |p| !p.alive()) {
+            if let Some(p) = self.pet.take() {
+                p.forget();
+            }
+            if self.dock_x.take().is_some() {
+                self.place();
+                self.request_frame();
+            }
+        }
         if want && self.pet.is_none() {
             self.pet = crate::taskbar::Pet::create();
             self.pet_place();
@@ -1005,7 +1015,7 @@ impl App {
             let mon = MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTONEAREST);
             let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
             let _ = GetMonitorInfoW(mon, &mut mi);
-            is_fullscreen(wr, mi.rcMonitor, IsZoomed(fg).as_bool(), &class)
+            is_fullscreen(wr, mi.rcMonitor, framed_max(IsZoomed(fg).as_bool(), GetWindowLongPtrW(fg, GWL_STYLE) as u32), &class)
         }
     }
 
@@ -1061,7 +1071,7 @@ impl App {
                     continue;
                 }
                 let topmost = ex & WS_EX_TOPMOST.0 != 0;
-                wins.push((r, IsZoomed(w).as_bool(), class, topmost));
+                wins.push((r, framed_max(IsZoomed(w).as_bool(), GetWindowLongPtrW(w, GWL_STYLE) as u32), class, topmost));
                 if !topmost {
                     break;
                 }
@@ -4058,6 +4068,12 @@ pub fn selftest() -> String {
             ];
             let wrong: Vec<&str> = cases.iter().filter(|c| is_fullscreen(c.1, mon, c.2, c.3) != c.4).map(|c| c.0).collect();
             out += &format!("{:<4} only real full-screen windows hide the notch {:?}\n", if wrong.is_empty() { "OK" } else { "FAIL" }, wrong);
+            // A maximized browser keeps "maximized" when its video goes full
+            // screen; it only loses the title bar and border (real styles).
+            let (max_style, video_style) = (0x17CF_0000u32, 0x170B_0000u32);
+            let video = !framed_max(true, video_style) && is_fullscreen(mon, mon, framed_max(true, video_style), "Chrome_WidgetWin_1");
+            let maxed = framed_max(true, max_style) && !is_fullscreen(RECT { left: -8, top: -8, right: 1928, bottom: 1088 }, mon, framed_max(true, max_style), "Chrome_WidgetWin_1");
+            out += &format!("{:<4} a video gone full screen from a maximized browser hides the notch; the maximized browser itself does not ({video} {maxed})\n", if video && maxed { "OK" } else { "FAIL" });
             // A full-screen video left playing while the focus is on another
             // monitor: decided by the windows on this screen, top first.
             let full = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
@@ -6733,10 +6749,19 @@ const SHELL_CLASSES: [&str; 7] = [
     "TopLevelWindowForOverflowXamlIsland",
 ];
 
+/// A maximized window that still has its frame. A browser that goes full
+/// screen from a maximized window (a YouTube video) stays "maximized" for
+/// Windows and only drops its title bar and border, so that one is not a
+/// plain maximized window any more.
+fn framed_max(zoomed: bool, style: u32) -> bool {
+    zoomed && style & (WS_CAPTION.0 | WS_THICKFRAME.0) != 0
+}
+
 /// A window is full screen when it covers the whole monitor (taskbar area
 /// included) without being merely maximized, and isn't part of the shell.
-/// A maximized window stops at the taskbar, or is "zoomed" when the taskbar
-/// auto-hides, so it never counts.
+/// A maximized window stops at the taskbar, or is `zoomed` (maximized with
+/// its frame, see `framed_max`) when the taskbar auto-hides, so it never
+/// counts.
 fn is_fullscreen(win: RECT, mon: RECT, zoomed: bool, class: &str) -> bool {
     if zoomed || SHELL_CLASSES.contains(&class) {
         return false;

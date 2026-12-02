@@ -9,6 +9,18 @@
   uninstall go through the Store, AppData is per-package, and the Hermes hook
   is GitHub-only (Claude Code and Codex hooks work).
 
+## 0.1.27
+
+- Fix: the notch and the taskbar mascot now hide over a full-screen video
+  in Chrome, Brave or Edge when the browser window was maximized (the
+  usual case). The browser stays "maximized" for Windows while its video
+  is full screen, and WindyLand took it for an ordinary maximized window,
+  so the mascot sat on the player's controls and hovering it opened the
+  panel over the video.
+- The taskbar mascot now belongs to the taskbar (its window is owned by
+  it) instead of floating above everything: Windows keeps it with the
+  taskbar, so anything that covers the taskbar covers the mascot too.
+
 ## 0.1.26
 
 - Fix: the Focus mode moon no longer appears by itself. Windows turns Do

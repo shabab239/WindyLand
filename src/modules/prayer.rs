@@ -565,6 +565,10 @@ impl Module for Prayer {
                 let m = now.hour as f64 * 60.0 + now.min as f64 + now.sec as f64 / 60.0;
                 let target = if id == A_TEST_DUE { m - 0.7 } else { m + 10.0 };
                 self.offsets[2] = (target - t[2] * 60.0).round() as i32;
+                // Fajr and sunrise go before it, or between midnight and
+                // sunrise they would still be the next ones up.
+                self.offsets[0] = (target - 120.0 - t[0] * 60.0).round() as i32;
+                self.offsets[1] = (target - 60.0 - t[1] * 60.0).round() as i32;
                 self.bells = [false, false, true, false, false, false];
                 self.live_on = true;
                 self.fired.clear();
