@@ -9,6 +9,14 @@
   uninstall go through the Store, AppData is per-package, and the Hermes hook
   is GitHub-only (Claude Code and Codex hooks work).
 
+## 0.1.25
+
+- Fix: the Focus mode moon no longer shows all the time. On some PCs
+  Windows keeps saying "quiet time" long after sign-in or an update, even
+  with Do not disturb off; WindyLand now follows the real Do not disturb
+  switch. This also stops Windows notifications from waiting to show in
+  the notch on those PCs.
+
 ## 0.1.24
 
 - Fix: text boxes now edit like normal ones. Click anywhere in what you

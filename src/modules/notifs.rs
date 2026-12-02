@@ -121,10 +121,14 @@ pub fn quiet() -> bool {
         2 => return false,
         _ => {}
     }
-    if unsafe { matches!(SHQueryUserNotificationState(), Ok(QUNS_QUIET_TIME)) } {
-        return true;
+    // The Do not disturb / focus profile is the real switch. Windows also
+    // reports QUNS_QUIET_TIME for hours after sign-in or an update (and on
+    // some PCs it sticks), so that is only a fallback when the profile
+    // can't be read.
+    match focus_profile() {
+        Some(p) => p != 0,
+        None => unsafe { matches!(SHQueryUserNotificationState(), Ok(QUNS_QUIET_TIME)) },
     }
-    focus_profile().map_or(false, |p| p != 0)
 }
 
 /// WNF_SHEL_QUIETHOURS_ACTIVE_PROFILE_CHANGED: 0 = off, 1 = priority only,
