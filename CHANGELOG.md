@@ -9,6 +9,17 @@
   uninstall go through the Store, AppData is per-package, and the Hermes hook
   is GitHub-only (Claude Code and Codex hooks work).
 
+## 0.1.26
+
+- Fix: the Focus mode moon no longer appears by itself. Windows turns Do
+  not disturb on for full-screen apps, games and at set hours, and the
+  moon followed it, so it showed up (and floated over the video) whenever
+  something played full screen. The moon now shows only for a Focus mode
+  you started, or a Pomodoro focus session. While Windows Do not disturb
+  is on, chatty alerts still wait, quietly.
+- Fix: the notch, its dots and icons now hide when a full-screen video or
+  game covers the notch's screen even while you work on another monitor.
+
 ## 0.1.25
 
 - Fix: the Focus mode moon no longer shows all the time. On some PCs

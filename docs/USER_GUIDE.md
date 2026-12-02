@@ -153,8 +153,9 @@ Every text box (to-do title, notes, clipboard search and snippets, calculator, Q
 
 - While Focus mode is on, the chatty alerts wait: water reminders, Bluetooth connects, network changes, copy previews, update offers and Windows notifications. When it ends, one **Focus over** alert says how many waited, and the newest of each kind shows.
 - Timers, the Pomodoro, to-do reminders, prayer bells, low battery, the mic and AI agents still come through.
-- Turn it on with the **Focus mode** chip in the Pomodoro panel. It also turns on by itself during Pomodoro focus sessions and while Windows focus / Do not disturb is on; switch either off in Settings > **More**.
-- A small purple moon beside the notch shows it is on.
+- Turn it on with the **Focus mode** chip in the Pomodoro panel. It also turns on by itself during Pomodoro focus sessions. A small purple moon beside the notch shows it is on.
+- While Windows Do not disturb is on, the same alerts wait too, but quietly: no moon and no summary. Windows turns Do not disturb on by itself for full-screen apps, games and at set hours.
+- Switch either off in Settings > **More**.
 
 ## Bluetooth battery
 

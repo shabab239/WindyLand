@@ -5,10 +5,14 @@
 //! Pomodoro, to-do reminders, prayer bells, low battery, mic and agent
 //! alerts always get through.
 //!
-//! It turns on by itself while Windows focus / Do not disturb is on and
-//! during Pomodoro focus sessions (each can be switched off in
-//! Settings > More), and by hand with the Focus chip in the Pomodoro
-//! panel. A small moon beside the notch shows it is on.
+//! It turns on by itself during Pomodoro focus sessions and by hand with
+//! the Focus chip in the Pomodoro panel; a small moon beside the notch
+//! shows it is on. While Windows' own Do not disturb is on, the same
+//! alerts wait too, but quietly: no moon and no summary. Windows turns
+//! Do not disturb on by itself for full-screen apps, games and at set
+//! hours, so an icon for it would come and go for no visible reason (and
+//! float over a full-screen video). Both can be switched off in
+//! Settings > More.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -113,11 +117,14 @@ impl Focus {
                 }
             } else {
                 let n = held.len();
-                ctx.toast(
-                    Toast::new("focus", MOON, COLOR, "Focus over", format!("{n} alert{} waited while you focused", if n == 1 { "" } else { "s" }))
-                        .right(format!("{mins} min"))
-                        .secs(4.0),
-                );
+                // Windows' own Do not disturb ending needs no summary.
+                if self.why != "windows" {
+                    ctx.toast(
+                        Toast::new("focus", MOON, COLOR, "Focus over", format!("{n} alert{} waited while you focused", if n == 1 { "" } else { "s" }))
+                            .right(format!("{mins} min"))
+                            .secs(4.0),
+                    );
+                }
                 // The newest of each kind, at most four.
                 let mut out: Vec<Toast> = Vec::new();
                 for t in held.into_iter().rev() {
@@ -162,7 +169,9 @@ impl Module for Focus {
     }
 
     fn status_icons(&self) -> Vec<(&'static str, Color)> {
-        if active() {
+        // Only for a Focus mode you (or your Pomodoro) started. Windows'
+        // Do not disturb holds alerts without an icon.
+        if active() && self.why != "windows" {
             vec![(MOON, COLOR)]
         } else {
             Vec::new()

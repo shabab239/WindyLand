@@ -973,7 +973,7 @@ impl App {
     /// windows, which made the notch vanish until the Start menu was opened.
     pub fn check_fullscreen(&mut self) {
         let busy = !FORCE_VISIBLE.load(std::sync::atomic::Ordering::Relaxed) && unsafe {
-            matches!(SHQueryUserNotificationState(), Ok(QUNS_RUNNING_D3D_FULL_SCREEN) | Ok(QUNS_PRESENTATION_MODE)) || self.foreground_fullscreen()
+            matches!(SHQueryUserNotificationState(), Ok(QUNS_RUNNING_D3D_FULL_SCREEN) | Ok(QUNS_PRESENTATION_MODE)) || self.foreground_fullscreen() || self.screen_covered()
         };
         if busy != self.hidden {
             dlog(format!("fullscreen {busy}"));
@@ -1006,6 +1006,68 @@ impl App {
             let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
             let _ = GetMonitorInfoW(mon, &mut mi);
             is_fullscreen(wr, mi.rcMonitor, IsZoomed(fg).as_bool(), &class)
+        }
+    }
+
+    /// True when the top app window on the notch's screen is full screen
+    /// even though the focus is somewhere else: a video left playing full
+    /// screen while you work on the second monitor.
+    fn screen_covered(&self) -> bool {
+        use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+        unsafe {
+            let mon = MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTONEAREST);
+            let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+            if !GetMonitorInfoW(mon, &mut mi).as_bool() {
+                return false;
+            }
+            let m = mi.rcMonitor;
+            let me = windows::Win32::System::Threading::GetCurrentProcessId();
+            // Windows on this screen, top first, up to the first ordinary one.
+            let mut wins: Vec<(RECT, bool, String, bool)> = Vec::new();
+            let mut h = GetTopWindow(None).unwrap_or_default();
+            for _ in 0..4000 {
+                if h.0.is_null() {
+                    break;
+                }
+                let w = h;
+                h = GetWindow(w, GW_HWNDNEXT).unwrap_or_default();
+                if !IsWindowVisible(w).as_bool() || IsIconic(w).as_bool() {
+                    continue;
+                }
+                // Overlays, tool windows and click-through layers never count.
+                let ex = GetWindowLongPtrW(w, GWL_EXSTYLE) as u32;
+                if ex & (WS_EX_TOOLWINDOW.0 | WS_EX_TRANSPARENT.0 | WS_EX_NOACTIVATE.0) != 0 {
+                    continue;
+                }
+                let mut r = RECT::default();
+                if GetWindowRect(w, &mut r).is_err() || r.right.min(m.right) <= r.left.max(m.left) || r.bottom.min(m.bottom) <= r.top.max(m.top) {
+                    continue;
+                }
+                let mut pid = 0u32;
+                GetWindowThreadProcessId(w, Some(&mut pid));
+                if pid == me {
+                    continue;
+                }
+                // Other virtual desktops and suspended Store apps.
+                let mut cloaked = 0u32;
+                let _ = DwmGetWindowAttribute(w, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut _, 4);
+                if cloaked != 0 {
+                    continue;
+                }
+                let mut buf = [0u16; 128];
+                let n = GetClassNameW(w, &mut buf) as usize;
+                let class = String::from_utf16_lossy(&buf[..n.min(buf.len())]);
+                if SHELL_CLASSES.contains(&class.as_str()) {
+                    continue;
+                }
+                let topmost = ex & WS_EX_TOPMOST.0 != 0;
+                wins.push((r, IsZoomed(w).as_bool(), class, topmost));
+                if !topmost {
+                    break;
+                }
+            }
+            let list: Vec<(RECT, bool, &str, bool)> = wins.iter().map(|w| (w.0, w.1, w.2.as_str(), w.3)).collect();
+            covered(&list, m)
         }
     }
 
@@ -3304,13 +3366,15 @@ pub fn selftest() -> String {
             q(1);
             a.tick();
             let win_on = focus::active();
+            // Windows-driven: alerts wait, but no moon beside the notch.
+            let no_moon = !a.status_icons().iter().any(|(g, _)| *g == focus::MOON);
             a.settings.extra.insert("focus_windows".into(), "0".into());
             a.tick();
             let opted_out = !focus::active();
             a.settings.extra.remove("focus_windows");
             q(2);
             a.tick();
-            out += &format!("{:<4} Focus mode follows Windows focus / Do not disturb, unless switched off\n", if win_on && opted_out && !focus::active() { "OK" } else { "FAIL" });
+            out += &format!("{:<4} alerts wait while Windows Do not disturb is on, without the moon, unless switched off ({win_on} {no_moon} {opted_out})\n", if win_on && no_moon && opted_out && !focus::active() { "OK" } else { "FAIL" });
             a.call(pi, |m, c| {
                 m.action(10, (0.0, 0.0), c);
                 m.action(1, (0.0, 0.0), c);
@@ -3994,7 +4058,22 @@ pub fn selftest() -> String {
             ];
             let wrong: Vec<&str> = cases.iter().filter(|c| is_fullscreen(c.1, mon, c.2, c.3) != c.4).map(|c| c.0).collect();
             out += &format!("{:<4} only real full-screen windows hide the notch {:?}\n", if wrong.is_empty() { "OK" } else { "FAIL" }, wrong);
-            out += &format!("INFO full screen right now: {}\n", a.foreground_fullscreen());
+            // A full-screen video left playing while the focus is on another
+            // monitor: decided by the windows on this screen, top first.
+            let full = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
+            let small = RECT { left: 1400, top: 700, right: 1900, bottom: 1000 };
+            let maxed = RECT { left: -8, top: -8, right: 1928, bottom: 1040 };
+            let stacks: [(&str, Vec<(RECT, bool, &str, bool)>, bool); 6] = [
+                ("video on top", vec![(full, false, "Chrome_WidgetWin_1", false)], true),
+                ("picture-in-picture floating over the video", vec![(small, false, "Chrome_WidgetWin_1", true), (full, false, "Chrome_WidgetWin_1", false)], true),
+                ("another window opened over the video", vec![(small, false, "Notepad", false), (full, false, "Chrome_WidgetWin_1", false)], false),
+                ("maximized window", vec![(maxed, true, "Chrome_WidgetWin_1", false)], false),
+                ("only a floating window", vec![(small, false, "Notepad", true)], false),
+                ("empty desktop", vec![], false),
+            ];
+            let wrong: Vec<&str> = stacks.iter().filter(|s| covered(&s.1, mon) != s.2).map(|s| s.0).collect();
+            out += &format!("{:<4} a full-screen video hides the notch even when the focus is on another monitor {:?}\n", if wrong.is_empty() { "OK" } else { "FAIL" }, wrong);
+            out += &format!("INFO full screen right now: {} (covered: {})\n", a.foreground_fullscreen(), a.screen_covered());
             // While hidden, a reminder waits (no expiry, no chime) and shows
             // as soon as the notch is visible again.
             a.queue.clear();
@@ -6579,7 +6658,7 @@ fn settings_tip(id: u32) -> &'static str {
         91 => "Notifications, mic dots and clipboard",
         92 => "Show or hide panels",
         93 => "Focus mode and earbuds battery",
-        S_FOCUS_WIN => "Focus mode turns on while Windows focus / Do not disturb is on",
+        S_FOCUS_WIN => "Chatty alerts also wait while Windows Do not disturb is on (quietly, no moon)",
         S_FOCUS_POMO => "Focus mode turns on during Pomodoro focus sessions",
         S_BT_LIVE => "Show the battery of connected Bluetooth earbuds on the closed notch",
         S_STARTUP => "Start WindyLand when you sign in to Windows",
@@ -6663,6 +6742,23 @@ fn is_fullscreen(win: RECT, mon: RECT, zoomed: bool, class: &str) -> bool {
         return false;
     }
     win.left <= mon.left && win.top <= mon.top && win.right >= mon.right && win.bottom >= mon.bottom
+}
+
+/// Windows on one screen, top first: (rect, zoomed, class, always-on-top).
+/// The screen is covered when the first window that isn't a small
+/// always-on-top floater (picture-in-picture, a sticky note) is full screen.
+/// An ordinary window above the full-screen one means you are using this
+/// screen normally, so nothing hides.
+fn covered(wins: &[(RECT, bool, &str, bool)], mon: RECT) -> bool {
+    for &(r, zoomed, class, topmost) in wins {
+        if is_fullscreen(r, mon, zoomed, class) {
+            return true;
+        }
+        if !topmost {
+            return false;
+        }
+    }
+    false
 }
 
 /// Re-check full screen the moment another window takes the foreground or
